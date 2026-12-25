@@ -1,0 +1,166 @@
+.file-drop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  background: #e9f5f0cf;
+  backdrop-filter: blur(5px);
+  color: var(--accent);
+  animation: drop-veil 140ms ease-out;
+}
+.file-drop::before {
+  position: absolute;
+  content: "";
+  inset: clamp(12px, 2vw, 28px);
+  border: 2px dashed #29846caa;
+  border-radius: 22px;
+}
+.drop-prompt {
+  text-align: center;
+  color: #42675e;
+  font-size: 13px;
+  animation: drop-lift 260ms cubic-bezier(0.2, 0.8, 0.25, 1.15);
+}
+.drop-prompt b {
+  display: block;
+  font-size: clamp(23px, 3vw, 30px);
+  letter-spacing: -0.9px;
+  font-weight: 620;
+  margin: 25px 0 8px;
+  color: #134d42;
+}
+.drop-papers,
+.drop-papers::before,
+.drop-papers::after {
+  width: 72px;
+  height: 88px;
+  border-radius: 11px;
+  box-shadow: 0 6px 20px #173b3121, 0 0 0 1px #114d4314;
+}
+.drop-papers {
+  position: relative;
+  display: grid;
+  place-items: center;
+  margin: 0 auto;
+  background: white;
+}
+.drop-papers::before,
+.drop-papers::after {
+  position: absolute;
+  content: "";
+  z-index: -1;
+  background: #95cab6;
+  transform: translate(-21px, 7px) rotate(-14deg);
+  animation: drop-fan 350ms ease-out;
+}
+.drop-papers::after {
+  background: #b7e4d4;
+  transform: translate(21px, 7px) rotate(14deg);
+}
+.drop-papers svg {
+  width: 36px;
+  height: 36px;
+  color: var(--accent);
+  animation: drop-float 1.3s ease-in-out infinite;
+}
+.upload-tray {
+  position: fixed;
+  z-index: 10;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  right: 18px;
+  width: min(370px, calc(100vw - 36px));
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  padding: 0;
+  color: #202a29;
+  text-align: left;
+  max-height: min(380px, 36dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: white;
+  box-shadow: 0 12px 42px #112d2426, 0 2px 5px #112d240a;
+}
+.transfer {
+  display: flex;
+  align-items: center;
+  color: var(--accent);
+  gap: 10px;
+  padding: 10px 10px 10px 16px;
+  min-height: 58px;
+  font-size: 13px;
+  animation: drop-lift 220ms ease-out;
+}
+.transfer + .transfer {
+  border-top: 1px solid var(--edge);
+}
+.transfer-info,
+.transfer-open {
+  min-width: 0;
+  flex: 1;
+  line-height: 1.5;
+  font-size: 12px;
+}
+.transfer-info span,
+.transfer-open span {
+  display: block;
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  font-weight: 550;
+  text-align: left;
+  color: #202a29;
+}
+.transfer-open {
+  gap: 4px;
+  padding-inline: 4px;
+}
+.transfer-open small {
+  font-weight: 500;
+  color: var(--accent);
+}
+.transfer button:last-child {
+  color: #64716c;
+}
+.transfer button svg {
+  width: 16px;
+  height: 16px;
+}
+.transfer.error > svg,
+.transfer [role="alert"] {
+  color: #ab3524;
+}
+@keyframes drop-veil {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes drop-lift {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+}
+@keyframes drop-fan {
+  from {
+    transform: none;
+  }
+}
+@keyframes drop-float {
+  50% {
+    transform: translateY(-5px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .file-drop,
+  .drop-prompt,
+  .drop-papers::before,
+  .drop-papers::after,
+  .drop-papers svg,
+  .transfer {
+    animation: none;
+  }
+}

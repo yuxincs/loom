@@ -1,0 +1,2182 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Loom Core",
+    "description": "Manage and search documents under /api/v1. Send search terms only in the JSON body of POST /api/v1/documents/search. The HTTPS API requires a device bearer token on every request. The loopback HTTP listener also accepts requests without credentials for the local app. Both listeners reject invalid credentials and cross-site browser requests. Collections are optional. A collection with a description automatically gathers relevant documents.",
+    "version": "4.0.0"
+  },
+  "security": [
+    {
+      "deviceToken": []
+    }
+  ],
+  "paths": {
+    "/api/v1/documents": {
+      "get": {
+        "operationId": "listDocuments",
+        "summary": "Browse the library",
+        "description": "For text search use POST /api/v1/documents/search. This operation rejects q and semantic, even when empty or false.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "collection",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "description": "Limit browsing to this collection ID. An unknown ID returns no documents."
+          },
+          {
+            "in": "query",
+            "name": "ids",
+            "schema": {
+              "type": "string",
+              "maxLength": 8192
+            },
+            "description": "Comma-separated document IDs"
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "recent",
+                "oldest",
+                "title",
+                "relevance"
+              ],
+              "default": "relevance"
+            },
+            "description": "Order the documents in the library."
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            },
+            "description": "Number of matches to skip"
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 30
+            },
+            "description": "Page size"
+          },
+          {
+            "in": "query",
+            "name": "duplicates",
+            "schema": { "type": "boolean", "default": false },
+            "description": "Limit results to documents with at least one identical file or matching OCR transcript elsewhere in the library."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Document page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Inference failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "addDocument",
+        "summary": "Upload a PDF, PNG, or JPEG up to 32 MiB",
+        "description": "Identical bytes return the existing document with upload_duplicate set to true, regardless of filename, title or device. This keeps the existing title and skips OCR. Distinct files with matching OCR text are kept for review. With a key, retries return the same document ID and its current details even after a restart.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Generate one random key per upload and reuse it for retries with the same file bytes and trimmed title. The original filename and multipart boundary do not affect matching. Each device has its own key space. Anonymous loopback requests share one local key space.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9._~-]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "title": {
+                    "type": "string",
+                    "description": "Omit to use an automatic title.",
+                    "maxLength": 240
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Identical file or retry of an earlier request. Only a retry has the Idempotency-Replayed header. A retry of a duplicate also keeps upload_duplicate.",
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "The server replayed a previous request with the same key and payload.",
+                "schema": {
+                  "type": "boolean",
+                  "enum": [
+                    true
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentDetail"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The original is available for preview and download with a verified page count. Creation does not wait for OCR or indexing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid upload, including a malformed or repeated Idempotency-Key header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "This key was used with different file bytes or a different trimmed title.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The original document for this key was deleted. Use a new key to upload it again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported media type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/documents/search": {
+      "post": {
+        "operationId": "searchDocuments",
+        "summary": "Search the library",
+        "description": "Send the search terms and all filters in the JSON request body so they stay out of URLs and access logs. Query parameters are rejected. Use GET /api/v1/documents to browse without a search term.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/DocumentSearch" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Matching documents",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/DocumentPage" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/documents/{id}/reprocess": {
+      "post": {
+        "operationId": "reprocessDocument",
+        "summary": "Reprocess one document",
+        "description": "Queue a fresh extraction from the current file, including scan correction, OCR, a new title, search indexing and smart collection matching. Replaces even a custom title on success. The existing result stays readable until publication. Requests for the same in-flight extraction share the work. Follow processing_stage on the document until it disappears. A failed replacement keeps the previous content and sets reprocess_failed.",
+        "parameters": [
+          {
+            "in": "path", "name": "id", "required": true,
+            "schema": { "type": "integer", "format": "int64", "minimum": 1 }
+          },
+          {
+            "in": "query", "name": "revision", "schema": { "type": "string" },
+            "description": "Reject the request if the viewed revision is stale."
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Processing is queued or already running.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DocumentDetail" } } }
+          },
+          "400": { "description": "Invalid request" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "description": "Document or source file unavailable" },
+          "409": { "description": "The viewed revision has changed." },
+          "500": { "description": "Unable to queue processing" }
+        }
+      }
+    },
+    "/api/v1/documents/{id}/pages": {
+      "put": {
+        "operationId": "editDocumentPages",
+        "summary": "Reorder or remove PDF pages",
+        "description": "Send the one-based page numbers to keep, in output order, using the current file revision. At least one page must remain. A changed selection replaces the PDF for this document ID, reuses page text and images, generates a new title and reindexes changed passages. The original file is retained on disk. A selection identical to the current order is a no-op.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "revision",
+                  "pages"
+                ],
+                "properties": {
+                  "revision": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Opaque file revision returned by the library or reader. A page edit changes this value."
+                  },
+                  "pages": {
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "A source document was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A selected file changed, is still processing, or conflicts with an earlier request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The selection cannot be composed safely.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "Title generation was unavailable. No document was changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/documents/merge": {
+      "post": {
+        "operationId": "mergeDocuments",
+        "summary": "Combine documents into a new PDF",
+        "description": "Combine distinct PDF, PNG and JPEG documents in order. The new PDF uses the existing text and images and gets a fresh title. Retain the same key, source revisions and deletion choice on retries.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._~-]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "sources"
+                ],
+                "properties": {
+                  "sources": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 100,
+                    "uniqueItems": true,
+                    "items": {
+                      "$ref": "#/components/schemas/MergeSource"
+                    }
+                  },
+                  "delete_sources": {
+                    "type": "boolean",
+                    "description": "Delete the selected documents and their managed originals when the merged PDF commits. The web and iOS merge dialogs default to true. Requests from older clients that omit the field keep the sources."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "This merge was already saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentDetail"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The combined PDF was created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "A source document was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A selected file changed, is still processing, or conflicts with an earlier request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The previous result of this merge was deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The selection cannot be composed safely.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "Title generation was unavailable. No document was changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/documents/{id}": {
+      "get": {
+        "operationId": "getDocument",
+        "summary": "Read metadata and extracted content",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Document or preview unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteDocument",
+        "summary": "Remove a document from the library",
+        "description": "Deletes document metadata, extracted content and indexed chunks in one transaction and retires its managed original and modified files. Files outside Loom remain untouched.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Document, chunks and collection memberships deleted"
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Document or preview unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/documents/{id}/file": {
+      "get": {
+        "operationId": "downloadDocument",
+        "summary": "Download the current document file",
+        "description": "The default source is the current page order before scan corrections, for readers that apply the correction map. Choose original for the initial bytes or modified for the current document with scan corrections applied. Unchanged documents have identical original and modified bytes.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "schema": { "type": "string" },
+            "description": "Download only the revision associated with the displayed document details."
+          },
+          {
+            "in": "query",
+            "name": "variant",
+            "schema": { "type": "string", "enum": ["source", "original", "modified"] },
+            "description": "Select the editor source, untouched original or modified copy."
+          },
+          {
+            "in": "header",
+            "name": "Range",
+            "schema": { "type": "string" },
+            "description": "One byte range, e.g. bytes=0-65535, bytes=65536- or bytes=-65536. Invalid syntax, multiple ranges, unsupported units and If-Range fall back to the full file."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current document bytes and media type",
+            "headers": {
+              "Accept-Ranges": { "schema": { "type": "string", "enum": ["bytes"] } },
+              "Content-Length": { "schema": { "type": "integer", "format": "int64" } }
+            },
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Requested part of the current document",
+            "headers": {
+              "Accept-Ranges": { "schema": { "type": "string", "enum": ["bytes"] } },
+              "Content-Length": { "schema": { "type": "integer", "format": "int64" } },
+              "Content-Range": { "schema": { "type": "string" }, "description": "Inclusive byte offsets and total length." }
+            },
+            "content": { "*/*": { "schema": { "type": "string", "format": "binary" } } }
+          },
+          "416": {
+            "description": "Range has no bytes in the requested document.",
+            "headers": { "Content-Range": { "schema": { "type": "string" }, "description": "The current file size, e.g. bytes */12500." } }
+          },
+          "409": { "description": "The requested file revision has changed." },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Document or preview unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/documents/{id}/thumbnail": {
+      "get": {
+        "operationId": "getThumbnail",
+        "summary": "Render a document page",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "description": "One-based page number"
+          },
+          {
+            "in": "query",
+            "name": "width",
+            "schema": {
+              "type": "integer",
+              "minimum": 32,
+              "maximum": 1600,
+              "default": 320
+            },
+            "description": "Preview width in pixels"
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "schema": { "type": "string" },
+            "description": "Distinguish thumbnails after page edits. A stale revision returns a conflict."
+          },
+          {
+            "in": "query",
+            "name": "original",
+            "schema": { "type": "boolean", "default": false },
+            "description": "Render without automatic orientation and deskew corrections."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Page preview",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "409": { "description": "The requested file revision has changed." },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Document or preview unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/documents/{id}/images/{imageId}": {
+      "get": {
+        "operationId": "getDocumentImage",
+        "summary": "Read an image in the document’s OCR text",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "imageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OCR image",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Document or image unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Use the image ID from the document detail. Core returns the verified OCR PNG, falling back to a crop of the original when needed. Missing, replaced, unpublished or unrelated image IDs return 404."
+      }
+    },
+    "/api/v1/settings/models": {
+      "get": {
+        "operationId": "getModelSettings",
+        "summary": "Read model settings for this library",
+        "description": "Returns the effective models, saved overrides and roles whose legacy provider selects the model. Provider URLs and credentials stay on the server.",
+        "responses": {
+          "200": {
+            "description": "Current model settings",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ModelSettings" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "put": {
+        "operationId": "updateModelSettings",
+        "summary": "Replace all saved model overrides",
+        "description": "Send only the overrides to keep. Omitted roles revert to environment defaults, and {} clears all overrides. Loom saves the replacement in SQLite and applies it to new work without a restart. Existing OCR text and titles stay unchanged. Loom reindexes incompatible chunks in the background. Invalid settings and overrides for roles in legacy_roles return 400.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ModelOverrides" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Model settings after replacement",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ModelSettings" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/v1/metrics": {
+      "get": {
+        "operationId": "getMetrics",
+        "summary": "Read development latency percentiles",
+        "description": "Summarizes the last 10,000 successful samples for each metric in milliseconds. Each percentile interpolates linearly at (count − 1) × probability in the sorted samples. An empty group returns null percentiles.",
+        "responses": {
+          "200": {
+            "description": "Latency summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LatencySummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/metrics/search": {
+      "post": {
+        "operationId": "recordSearchLatency",
+        "summary": "Record the time from submitting a search to displaying results",
+        "description": "Send one elapsed duration per completed user search. Omit background refreshes and scroll requests. The payload contains no search text, results or identifiers.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "duration_ms"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "duration_ms": {
+                    "type": "number",
+                    "format": "double",
+                    "minimum": 0,
+                    "maximum": 1800000,
+                    "description": "Elapsed time in milliseconds."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Search duration recorded"
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/collections": {
+      "get": {
+        "operationId": "listCollections",
+        "summary": "List collections, member counts and pending matches",
+        "responses": {
+          "200": {
+            "description": "Collections in this library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "collections"
+                  ],
+                  "properties": {
+                    "collections": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Collection"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createCollection",
+        "summary": "Create a manual or smart collection",
+        "description": "A nonblank description queues matching for existing ready documents. New documents and documents with changed OCR text are matched automatically when ready.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectionInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Collection created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Collection"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/DuplicateCollectionName"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/collections/{id}": {
+      "put": {
+        "operationId": "updateCollection",
+        "summary": "Replace a collection’s name and description",
+        "description": "Changing matching criteria reevaluates automatic membership while preserving manual additions and exclusions. Clearing the description keeps the current members and disables automatic matching.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "Collection ID",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectionInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Collection updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Collection"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/CollectionMissing"
+          },
+          "409": {
+            "$ref": "#/components/responses/DuplicateCollectionName"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteCollection",
+        "summary": "Delete a collection and keep all documents",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "Collection ID",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Collection removed"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/CollectionMissing"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/api/v1/collections/{id}/documents/{documentId}": {
+      "put": {
+        "operationId": "addCollectionDocument",
+        "summary": "Add a document to a collection",
+        "description": "A manual addition keeps the document in this collection regardless of future matching decisions.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "Collection ID",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          },
+          {
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "description": "Document ID",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Document included"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/CollectionOrDocumentMissing"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "removeCollectionDocument",
+        "summary": "Remove a document from a collection",
+        "description": "The document stays in the library. A manual exclusion from a smart collection prevents automatic re-addition until the document is added explicitly.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "Collection ID",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          },
+          {
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "description": "Document ID",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Document excluded"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/CollectionOrDocumentMissing"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string"
+          }
+        }
+      },
+      "MergeSource": {
+        "type": "object",
+        "required": [
+          "id",
+          "revision"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "revision": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Opaque file revision returned by the library or reader. A page edit changes this value."
+          }
+        }
+      },
+      "Document": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "date",
+          "pages",
+          "mime",
+          "original",
+          "snippet",
+          "status",
+          "collection_ids"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "pages": {
+            "type": "integer",
+            "nullable": true
+          },
+          "mime": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string",
+            "description": "Opaque revision for page edits, merges and previews. Changes when the file or its displayed orientation changes."
+          },
+          "detail_revision": {
+            "type": "string",
+            "description": "Opaque version shared by document lists and details. It covers the file revision, OCR text, page mapping, images, duplicate matches and metadata. Search snippets and upload-specific flags do not affect it. Clients can reuse a cached detail for this library and document ID when this value matches. Use revision separately for PDF bytes."
+          },
+          "reprocess_failed": {
+            "type": "boolean",
+            "description": "A requested replacement failed. The previous result is still available and the request can be retried."
+          },
+          "duplicate_count": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of other live documents with the same file bytes or a matching OCR transcript."
+          },
+          "original": {
+            "type": "boolean",
+            "description": "Original file is available for download."
+          },
+          "modified": {
+            "type": "boolean",
+            "description": "True when page edits or scan corrections produce a distinct modified file. Omitted for unchanged documents."
+          },
+          "snippet": {
+            "type": "string",
+            "description": "Text preview from the best matching passage for semantic searches."
+          },
+          "snippet_range": {
+            "$ref": "#/components/schemas/SnippetRange"
+          },
+          "status": {
+            "type": "string",
+            "description": "A document becomes ready when its text and passages are published. Search indexing and smart collection matching can continue after that.",
+            "enum": [
+              "processing",
+              "ready",
+              "failed"
+            ]
+          },
+          "processing_stage": {
+            "type": "string",
+            "description": "Outstanding work in priority order. The ocr stage covers text and title extraction, indexing covers passage creation and embeddings, and matching covers smart collections. Omitted when all work has finished or processing failed.",
+            "enum": [
+              "ocr",
+              "indexing",
+              "matching"
+            ]
+          },
+          "collection_ids": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "description": "IDs of the document’s current collections, in ascending order. Empty if it belongs to none."
+          }
+        }
+      },
+      "SnippetRange": {
+        "type": "object",
+        "description": "OCR portion of a search result's snippet in DocumentDetail.content for the same detail_revision. Offsets count Unicode scalar values from zero, with the start inclusive and the end exclusive. The document title is excluded. Omitted outside searches and when the passage cannot be located reliably.",
+        "required": ["start", "end"],
+        "properties": {
+          "start": { "type": "integer", "minimum": 0 },
+          "end": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "OcrPageRange": {
+        "type": "object",
+        "description": "One physical page of the original document. Offsets count Unicode scalar values in content, starting at zero. The start is inclusive and the end is exclusive. Empty pages have equal offsets.",
+        "required": ["page", "start", "end"],
+        "properties": {
+          "page": { "type": "integer", "minimum": 1 },
+          "start": { "type": "integer", "minimum": 0 },
+          "end": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "DuplicateMatch": {
+        "type": "object",
+        "required": ["id", "title", "date", "kind"],
+        "properties": {
+          "id": { "type": "integer", "format": "int64", "minimum": 1 },
+          "title": { "type": "string" },
+          "date": { "type": "string" },
+          "kind": {
+            "type": "string", "enum": ["file", "text"],
+            "description": "File matches share identical bytes. Text matches are suggestions based on normalized OCR and page count. Both records remain independent."
+          }
+        }
+      },
+      "PageCorrection": {
+        "type": "object",
+        "description": "Display and OCR transform for one physical page. Apply both angles clockwise relative to raw image pixels or the PDF page after its intrinsic rotation. Expand the canvas to fit. Original downloads are unchanged.",
+        "required": ["page", "clockwise", "confidence", "deskew"],
+        "properties": {
+          "page": { "type": "integer", "minimum": 1 },
+          "clockwise": { "type": "integer", "enum": [0, 90, 180, 270] },
+          "confidence": { "type": "number", "minimum": 0, "maximum": 1, "description": "Confidence of the page orientation classifier." },
+          "deskew": { "type": "number", "minimum": -5, "maximum": 5, "description": "Additional clockwise correction in degrees for small text-line tilt." }
+        }
+      },
+      "DocumentDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Document"
+          },
+          {
+            "type": "object",
+            "required": [
+              "content",
+              "images"
+            ],
+            "properties": {
+              "upload_duplicate": {
+                "type": "boolean",
+                "description": "Returned only on an upload or its replay when an identical existing file was reused."
+              },
+              "duplicate_matches": {
+                "type": "array",
+                "description": "Other documents in the library, identical files first and then possible OCR matches, ordered by ID within each kind.",
+                "items": { "$ref": "#/components/schemas/DuplicateMatch" }
+              },
+              "page_corrections": {
+                "type": "array",
+                "description": "Only pages with an applied correction, in ascending page order. Thumbnails apply these automatically.",
+                "items": { "$ref": "#/components/schemas/PageCorrection" }
+              },
+              "content": {
+                "type": "string"
+              },
+              "page_ranges": {
+                "type": "array",
+                "description": "OCR page boundaries in document order, starting at page 1. Empty or absent when boundaries are unavailable, including older documents. Only whitespace separators may fall between ranges.",
+                "items": { "$ref": "#/components/schemas/OcrPageRange" }
+              },
+              "images": {
+                "type": "array",
+                "description": "Available inline images keyed by the original Markdown or HTML src. Repeated sources from separate OCR sections appear in reading order. Resolve each through getDocumentImage using this document’s ID.",
+                "items": {
+                  "$ref": "#/components/schemas/DocumentImage"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "DocumentSearch": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["q"],
+        "properties": {
+          "q": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "pattern": "\\S",
+            "description": "Nonblank search terms. BM25 ranks matches in the title, OCR text, tags and date."
+          },
+          "semantic": {
+            "type": "boolean",
+            "default": false,
+            "description": "Scale document BM25 and best-passage cosine similarity separately to the range 0–1 within the filtered results. Add BM25 to twice the cosine score. Missing signals contribute zero. For relevance searches, rerank the first 50 candidates before applying offset and limit. Keep exact title matches first. If embedding fails, use BM25 results. If reranking fails, keep the combined order."
+          },
+          "collection": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Limit search to this collection ID. An unknown ID returns no documents."
+          },
+          "ids": {
+            "type": "string",
+            "maxLength": 8192,
+            "description": "Comma-separated document IDs"
+          },
+          "sort": {
+            "type": "string",
+            "enum": ["recent", "oldest", "title", "relevance"],
+            "default": "relevance",
+            "description": "Relevance uses no recency boost, reserved slot or date tie-breaker. Date terms can still match document dates. Explicit recent, oldest and title sorts bypass reranking."
+          },
+          "offset": { "type": "integer", "minimum": 0, "default": 0 },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 30 },
+          "duplicates": {
+            "type": "boolean",
+            "default": false,
+            "description": "Limit results to documents with at least one identical file or matching OCR transcript elsewhere in the library."
+          }
+        }
+      },
+      "DocumentPage": {
+        "type": "object",
+        "required": [
+          "total",
+          "documents",
+          "indexed",
+          "total_chunks",
+          "indexed_chunks"
+        ],
+        "properties": {
+          "duplicate_total": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Library-wide number of documents with at least one match, regardless of search or filters."
+          },
+          "total": {
+            "type": "integer"
+          },
+          "documents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Document"
+            }
+          },
+          "indexed": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Searchable documents for the selected model, including documents using previous passages during a splitter migration on unchanged text."
+          },
+          "total_chunks": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Total passages in the current index, excluding previous passages retained during a splitter migration."
+          },
+          "indexed_chunks": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Passages in the current index embedded for the selected model."
+          }
+        }
+      },
+      "ModelSettings": {
+        "type": "object",
+        "required": ["effective", "overrides", "legacy_roles"],
+        "properties": {
+          "effective": {
+            "type": "object",
+            "description": "Resolved settings for each role except those listed in legacy_roles.",
+            "properties": {
+              "ocr": { "type": "string" },
+              "metadata": {
+                "type": "string",
+                "description": "An empty string selects local metadata generation."
+              },
+              "embedding": {
+                "type": "object",
+                "required": ["model", "dimensions", "model_id", "query_prefix", "passage_prefix"],
+                "properties": {
+                  "model": { "type": "string" },
+                  "dimensions": { "type": "integer", "minimum": 1, "maximum": 65536 },
+                  "model_id": {
+                    "type": "string",
+                    "description": "Identity stored with each chunk vector. It includes a digest of the passage prefix when that prefix is nonempty."
+                  },
+                  "query_prefix": { "type": "string" },
+                  "passage_prefix": { "type": "string" }
+                }
+              },
+              "rerank": {
+                "type": "object",
+                "required": ["model", "score"],
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "description": "An empty string disables reranking."
+                  },
+                  "score": { "type": "string", "enum": ["logit", "probability"] }
+                }
+              }
+            }
+          },
+          "overrides": { "$ref": "#/components/schemas/ModelOverrides" },
+          "legacy_roles": {
+            "type": "array",
+            "uniqueItems": true,
+            "description": "Roles whose legacy provider selects the model. Omit these roles when replacing overrides.",
+            "items": { "type": "string", "enum": ["ocr", "metadata", "embedding", "rerank"] }
+          }
+        },
+        "example": {
+          "effective": {
+            "ocr": "minicpm-ocr",
+            "metadata": "",
+            "embedding": {
+              "model": "qwen3-embedding-0.6b",
+              "dimensions": 1024,
+              "model_id": "qwen3-embedding-0.6b/last-l2-v1",
+              "query_prefix": "Instruct: Given a search query, retrieve relevant documents that answer the query\nQuery: ",
+              "passage_prefix": ""
+            },
+            "rerank": { "model": "bge-reranker-v2-m3", "score": "probability" }
+          },
+          "overrides": {},
+          "legacy_roles": []
+        }
+      },
+      "ModelOverrides": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Saved model choices only. Model names and embedding identity must be nonblank, contain no control characters and fit within 512 UTF-8 bytes. Only metadata and the reranker model accept an empty name.",
+        "properties": {
+          "ocr": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^(?!\\s*$)[^\\u0000-\\u001F\\u007F-\\u009F]+$"
+          },
+          "metadata": {
+            "type": "string",
+            "maxLength": 512,
+            "pattern": "^(?!\\s+$)[^\\u0000-\\u001F\\u007F-\\u009F]*$",
+            "description": "Use an empty string for local metadata generation."
+          },
+          "embedding": { "$ref": "#/components/schemas/EmbeddingOverride" },
+          "rerank": { "$ref": "#/components/schemas/RerankOverride" }
+        }
+      },
+      "EmbeddingOverride": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["model"],
+        "description": "Omitted fields inherit the deployment settings for the deployment alias. With a different alias, Loom derives fresh defaults from that alias. Only an effective model ID or width change requires reindexing.",
+        "properties": {
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^(?!\\s*$)[^\\u0000-\\u001F\\u007F-\\u009F]+$"
+          },
+          "dimensions": { "type": "integer", "minimum": 1, "maximum": 65536 },
+          "identity": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^(?!\\s*$)[^\\u0000-\\u001F\\u007F-\\u009F]+$",
+            "description": "Base embedding ID before the passage prefix digest. Change it when the model revision or vector transformation changes under the same alias."
+          },
+          "query_prefix": {
+            "type": "string",
+            "maxLength": 4096,
+            "pattern": "^[^\\u0000]*$",
+            "description": "Text prepended to queries, up to 4096 UTF-8 bytes without NUL. Changing only this prefix preserves the existing index."
+          },
+          "passage_prefix": {
+            "type": "string",
+            "maxLength": 4096,
+            "pattern": "^[^\\u0000]*$",
+            "description": "Text prepended to document passages, up to 4096 UTF-8 bytes without NUL. Changing this prefix changes the stored model ID."
+          }
+        }
+      },
+      "RerankOverride": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["model"],
+        "properties": {
+          "model": {
+            "type": "string",
+            "maxLength": 512,
+            "pattern": "^(?!\\s+$)[^\\u0000-\\u001F\\u007F-\\u009F]*$",
+            "description": "Use an empty string to disable reranking."
+          },
+          "score": {
+            "type": "string",
+            "enum": ["logit", "probability"],
+            "description": "Omit to use the deployment's score scale."
+          }
+        }
+      },
+      "LatencyMetric": {
+        "type": "object",
+        "required": [
+          "name",
+          "count",
+          "p25",
+          "p50",
+          "p75",
+          "p90",
+          "p99"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "enum": [
+              "ocr",
+              "metadata",
+              "embedding",
+              "rerank",
+              "search"
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "description": "Number of samples in this summary."
+          },
+          "p25": {
+            "type": "number",
+            "format": "double",
+            "nullable": true,
+            "minimum": 0
+          },
+          "p50": {
+            "type": "number",
+            "format": "double",
+            "nullable": true,
+            "minimum": 0
+          },
+          "p75": {
+            "type": "number",
+            "format": "double",
+            "nullable": true,
+            "minimum": 0
+          },
+          "p90": {
+            "type": "number",
+            "format": "double",
+            "nullable": true,
+            "minimum": 0
+          },
+          "p99": {
+            "type": "number",
+            "format": "double",
+            "nullable": true,
+            "minimum": 0
+          }
+        }
+      },
+      "LatencySummary": {
+        "type": "object",
+        "required": [
+          "metrics",
+          "unit",
+          "refresh",
+          "pending_chunks"
+        ],
+        "properties": {
+          "metrics": {
+            "type": "array",
+            "minItems": 5,
+            "maxItems": 5,
+            "description": "One row each for OCR, metadata generation, embedding, reranking and client search, in that order.",
+            "items": {
+              "$ref": "#/components/schemas/LatencyMetric"
+            }
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "ms"
+            ]
+          },
+          "pending_chunks": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Current passages awaiting an embedding."
+          },
+          "refresh": {
+            "type": "object",
+            "description": "Current bulk OCR refresh counts, including native CSV text extraction. Pending equals total minus staged, applied and failed.",
+            "required": [
+              "total",
+              "staged",
+              "applied",
+              "failed"
+            ],
+            "properties": {
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "staged": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "applied": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "failed": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      },
+      "DocumentImage": {
+        "type": "object",
+        "required": [
+          "id",
+          "src",
+          "width",
+          "height"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "src": {
+            "type": "string",
+            "description": "Opaque matching key. Never fetch this string as a URL.",
+            "maxLength": 256
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "One-based page in the complete original document, including the offset of any PDF section."
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Intrinsic width in pixels."
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Intrinsic height in pixels."
+          }
+        }
+      },
+      "CollectionInput": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Trimmed name, unique across the library ignoring ASCII case."
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 1500,
+            "description": "Describe which documents belong here to enable automatic matching. Omit, set to null or leave blank for a manual collection."
+          }
+        }
+      },
+      "Collection": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "count",
+          "pending"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "minLength": 1,
+            "maxLength": 1500,
+            "description": "Matching criteria for a smart collection, or null for a manual collection."
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of documents currently in this collection."
+          },
+          "pending": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of documents awaiting an automatic matching decision for this collection."
+          }
+        }
+      }
+    },
+    "responses": {
+      "InvalidRequest": {
+        "description": "Invalid request",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "CollectionMissing": {
+        "description": "Collection not found",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "CollectionOrDocumentMissing": {
+        "description": "Collection or document not found",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "DuplicateCollectionName": {
+        "description": "A collection with this name already exists",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "InternalError": {
+        "description": "Internal error",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "The device token is missing, invalid or revoked.",
+        "headers": {
+          "WWW-Authenticate": {
+            "description": "Bearer authentication challenge.",
+            "schema": {
+              "type": "string",
+              "example": "Bearer realm=\"Loom\""
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "Cross-site browser request or disallowed host on the local listener.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "deviceToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Revocable per-device credential issued by the local Core CLI. Send it only in the Authorization header over HTTPS."
+      }
+    }
+  }
+}

@@ -1,0 +1,4 @@
+# Preserve the exact bytes of the assets checked by the privacy hook.
+*.pdf binary
+*.png binary
+*.jpg binary

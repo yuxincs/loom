@@ -1,0 +1,27 @@
+---
+source: tests/backend/library.rs
+expression: operations
+---
+{
+  "addCollectionDocument": "PUT /api/v1/collections/{id}/documents/{documentId} (documentId!, id!)",
+  "addDocument": "POST /api/v1/documents (Idempotency-Key)",
+  "createCollection": "POST /api/v1/collections ()",
+  "deleteCollection": "DELETE /api/v1/collections/{id} (id!)",
+  "deleteDocument": "DELETE /api/v1/documents/{id} (id!)",
+  "downloadDocument": "GET /api/v1/documents/{id}/file (Range, id!, revision, variant)",
+  "editDocumentPages": "PUT /api/v1/documents/{id}/pages (id!)",
+  "getDocument": "GET /api/v1/documents/{id} (id!)",
+  "getDocumentImage": "GET /api/v1/documents/{id}/images/{imageId} (id!, imageId!)",
+  "getMetrics": "GET /api/v1/metrics ()",
+  "getModelSettings": "GET /api/v1/settings/models ()",
+  "getThumbnail": "GET /api/v1/documents/{id}/thumbnail (id!, original, page, revision, width)",
+  "listCollections": "GET /api/v1/collections ()",
+  "listDocuments": "GET /api/v1/documents (collection, duplicates, ids, limit, offset, sort)",
+  "mergeDocuments": "POST /api/v1/documents/merge (Idempotency-Key!)",
+  "recordSearchLatency": "POST /api/v1/metrics/search ()",
+  "removeCollectionDocument": "DELETE /api/v1/collections/{id}/documents/{documentId} (documentId!, id!)",
+  "reprocessDocument": "POST /api/v1/documents/{id}/reprocess (id!, revision)",
+  "searchDocuments": "POST /api/v1/documents/search ()",
+  "updateCollection": "PUT /api/v1/collections/{id} (id!)",
+  "updateModelSettings": "PUT /api/v1/settings/models ()"
+}

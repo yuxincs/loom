@@ -1,0 +1,65 @@
+[package]
+name = "loom"
+version = "0.1.0"
+edition = "2021"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[features]
+default = ["layout"]
+layout = ["dep:hayro", "dep:ort"]
+test-fixtures = []
+
+[dependencies]
+base64 = "0.22"
+hex = "0.4"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+hayro = { version = "=0.10.0", optional = true }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "tls-native", "api-31"], optional = true }
+regex = "1"
+axum = { version = "0.8", features = ["multipart"] }
+axum-server = { version = "0.9.2", features = ["tls-rustls-ring"] }
+getrandom = "0.4"
+tokio = { version = "1", features = ["full"] }
+tower-http = { version = "0.6", features = ["fs", "set-header"] }
+rusqlite = { version = "0.37", features = ["bundled", "functions", "hooks"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json","multipart","rustls-tls","stream"] }
+anyhow = "1"
+mime = "0.3"
+multer = "3"
+sha2 = "0.10"
+rustix = { version = "1", features = ["fs"] }
+nix = { version = "0.31", features = ["fs"] }
+uuid = { version = "1", features = ["v4"] }
+image = {version="0.25",default-features=false,features=["jpeg","png","pnm"]}
+tokio-util = {version="0.7", features=["io"]}
+pulldown-cmark = { version = "0.13", default-features = false }
+csv = "1"
+tempfile = "3"
+lopdf = { version = "0.48.0", default-features = false }
+unicode-normalization = "0.1"
+unicode-segmentation = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["coreml"], optional = true }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package.sha2]
+opt-level = 3
+
+[dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }
+insta = { version = "1", features = ["json"] }
+signal-hook = "0.3"
+rustix = { version = "1", features = ["process"] }
+
+[[test]]
+name = "backend"
+path = "tests/backend/main.rs"
+harness = false
+required-features = ["test-fixtures"]

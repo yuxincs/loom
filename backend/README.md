@@ -1,0 +1,349 @@
+# Loom backend
+
+Run the [development setup](../README.md#development) from the repository root.
+One Rust process owns the library, SQLite, page processing, search, jobs and HTTP
+listeners. The model servers are independent. Loom starts no model daemon.
+
+## Two contracts
+
+| Contract | Caller | Server | Compatibility target |
+| --- | --- | --- | --- |
+| [api/core.json](../api/core.json) | Web, iPhone and iPad | Loom | `/api/v1` with aliases for existing clients |
+| [api/ai.json](../api/ai.json) | Loom | Model providers | Version 1.3 supports the earlier 1.2 provider and 1.1 document protocols |
+
+Core publishes every operation under `/api/v1` on both listeners. The URL
+version identifies the route family. OpenAPI `info.version` tracks revisions
+of the contract. Both `/api/v1/…` and `/api/…` use the same handlers,
+authentication and upload receipts without redirects. Provider URLs keep
+their own `/v1` prefix. The browser documentation stays at `/docs/`.
+
+Revision 4.0.0 moves [document search](../README.md#search) to
+`POST /api/v1/documents/search`. Upgrade Core and both clients together.
+GET now only browses the library. Both path prefixes reject the old
+`q` and `semantic` query parameters to keep searches out of URLs.
+
+Keep changes additive on both sides. Preserve existing operation IDs, paths,
+request defaults, response fields and meanings. New client inputs must be
+optional. Providers may add response fields. A breaking change needs a distinct
+version or an explicitly selected protocol, with the old one supported during
+migration. Changing a model alias or a deployment address requires no client
+update.
+
+The private specification uses `x-internal: true` on the root and each
+operation. OpenAPI standardizes the [extension mechanism](https://spec.openapis.org/oas/latest.html#specification-extensions).
+[Redocly](https://redocly.com/docs/cli/decorators/remove-x-internal) is one tool
+that understands this convention. Anyone with repository access can read the
+file. Publication is controlled separately. [The public build](../api/public.mjs)
+accepts only local references and public `/api/v1/` paths in `core.json`. The web
+server allowlists public docs assets. Neither listener provides a model API.
+
+Run `npm --prefix api run build` for public docs and clients,
+`npm --prefix api run check:private` for the private specification and examples,
+and `cargo backend-test` for HTTP behavior with disposable local fixtures.
+The checks exercise old requests, mixed providers, credential isolation, crash
+recovery, embedding migration and exclusion of stale private docs.
+
+## Provider configuration
+
+Set environment variables before starting `backend/target/debug/loom`.
+`LOOM_INFERENCE_URL` defaults to `http://127.0.0.1:8080/v1`. Supply the full
+API base including any reverse-proxy prefix and `/v1`. A trailing slash is
+optional. Loom appends the relative paths below. Each provider needs to
+implement only the roles assigned to it.
+
+| Role | URL override | Model selection and default | Request |
+| --- | --- | --- | --- |
+| OCR | `LOOM_OCR_URL` | `LOOM_OCR_MODEL=minicpm-ocr` | `POST chat/completions` with a PNG data URL and a region-specific prompt |
+| Title | `LOOM_METADATA_URL` | `LOOM_METADATA_MODEL` empty for local title extraction | `POST chat/completions` with OCR text and a JSON Schema for a title |
+| Embeddings | `LOOM_EMBEDDING_URL` | `LOOM_EMBEDDING_MODEL=qwen3-embedding-0.6b` | `POST embeddings` with one query or passage and `encoding_format=float` |
+| Reranking | `LOOM_RERANK_URL` | `LOOM_RERANK_MODEL=bge-reranker-v2-m3` | `POST rerank` with a query and up to 50 search candidates |
+
+All providers must be trusted with the inputs they receive. The OCR server can
+receive an entire rasterized page when layout detection finds no regions.
+The optional title server receives up to 12,000 UTF-8 bytes of trimmed OCR.
+Loom keeps up to 4,096 bytes intact. Between that and 12,000 bytes, it only
+filters documents with recurring blocks. For longer documents the
+[passage selector](src/metadata/passages.rs) always scans the full transcript.
+It prioritizes headings, issuer and subject cues and labeled dates, discounts
+recurring boilerplate, and marks gaps between source-ordered passages with
+`[…]`. This runs locally before indexing without extra model calls. The
+complete OCR remains available for viewing, search and indexing.
+Embedding and reranking servers receive document text and search queries.
+Smart matching sends collection descriptions and
+candidate passages to the reranker. User-supplied upload titles take precedence.
+
+Use HTTPS outside a trusted loopback setup. `LOOM_INFERENCE_API_KEY` is an
+optional bearer token for roles using the shared URL. A URL override never
+inherits that key. Use `LOOM_OCR_API_KEY`, `LOOM_METADATA_API_KEY`,
+`LOOM_EMBEDDING_API_KEY` or `LOOM_RERANK_API_KEY` for a role. An explicitly
+empty role key suppresses authorization. Loom rejects credentials, queries
+and fragments in base URLs. It ignores ambient proxy settings, refuses HTTP
+redirects and never retries against a different provider automatically.
+For failed HTTP calls, Core keeps the numeric status or a failure category
+such as a timeout. Logs and CLI diagnostics omit provider URLs, HTTP reason
+phrases and error response bodies.
+
+### Model settings
+
+`GET /api/v1/settings/models` returns `effective` (the active selections),
+`overrides` (the choices saved in this library) and `legacy_roles` (roles
+whose provider selects the model). The endpoint uses the same device
+authorization as the rest of the [public API](../api/core.json).
+
+Use `PUT /api/v1/settings/models` to **replace the entire set of overrides**.
+To change one role, edit that field in the returned `overrides` object
+and send the object back. Omitted roles use the deployment defaults.
+Sending `{}` clears all overrides. The response has the same shape as GET.
+
+For example, with the providers configured to serve these aliases, use
+the following requests on the loopback listener.
+
+```sh
+curl -fsS http://127.0.0.1:8020/api/v1/settings/models
+curl -fsS -X PUT http://127.0.0.1:8020/api/v1/settings/models \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "ocr": "minicpm-ocr",
+    "metadata": "qwen3:4b",
+    "embedding": {"model": "qwen3-embedding-0.6b", "dimensions": 1024},
+    "rerank": {"model": "bge-reranker-v2-m3", "score": "logit"}
+  }'
+```
+
+Loom validates and saves the selections in `model_settings` in the library's
+`loom.sqlite`. A successful save takes effect for new work and survives a
+restart. Model availability is checked when that provider is used. Install
+or serve the weights separately. URLs, credentials, OCR concurrency and the
+local layout and orientation models stay under deployment control.
+
+Each search keeps the model choices it started with. When a selection
+changes, Loom cancels superseded background embedding and collection
+requests. Workers resume pending jobs from SQLite without waiting for
+the old provider to time out.
+
+- OCR uses a single model across each PDF. Resuming a partially recognized
+  PDF after changing the OCR model discards incompatible sections. Published
+  OCR text and titles stay as they are until reprocessing. An empty
+  `metadata` string selects local title extraction.
+- For embeddings, `model` selects the provider alias. With the deployment
+  alias, omitted parameters inherit its settings. For a different alias,
+  Loom derives fresh [embedding defaults](#embedding-identity).
+  Set `dimensions`, `identity`, `query_prefix` and `passage_prefix` as needed.
+  The effective `model_id` includes any passage-prefix digest. Only changes to
+  that ID or width queue incompatible chunks. Changing the query prefix alone
+  reuses the index. Check `pending_chunks` in `GET /api/v1/metrics` for progress.
+- Set `rerank.score` to `logit` or `probability` to match the provider.
+  An omitted score uses the deployment setting. `{"rerank":{"model":""}}`
+  disables reranking and pauses smart collection matching. Re-enabling it
+  resumes pending comparisons. Completed memberships are preserved.
+- Omit roles in `legacy_roles` when saving. Switching back to a legacy
+  endpoint temporarily ignores an existing override for that role.
+
+### Example with llama.cpp and Ollama
+
+Use [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)
+for MiniCPM, Qwen3-Embedding-0.6B and BGE. Run
+`sh backend/fetch-models.sh --search` once to install or verify just the
+two search GGUFs, both Q8_0. Install MiniCPM and its projector separately.
+Adjust their file names to match your installation. Start each server
+in its own terminal.
+
+```sh
+llama-server --host 127.0.0.1 --port 8080 \
+  --model models/MiniCPM-OCR-1_0-Q8_0.gguf \
+  --mmproj models/mmproj-model-f16-4x.gguf --alias minicpm-ocr \
+  --parallel 1 --ctx-size 24576 --jinja --reasoning off
+
+sh backend/run-embedding.sh
+
+sh backend/run-reranker.sh
+```
+
+The [embedding launcher](run-embedding.sh) serves the [pinned Qwen3 model](search-models.lock)
+on port 8081 with last-token pooling, one slot and a 4,096-token context.
+Each normalized float32 vector occupies 4 KiB. Both launchers accept a local
+GGUF path as the first argument and use `LOOM_MODELS` as the model directory
+when no argument is supplied.
+
+The [BGE launcher](run-reranker.sh) starts a loopback-only process on port
+8082 using `--parallel 25 --ctx-size 25600 --batch-size 8192 --ubatch-size 8192`.
+Use `LLAMA_SERVER` to select the binary and `PORT` to change its port. With the
+[pinned GGUF](search-models.lock) and llama.cpp b11901, the server
+scores a 50-document request in two passes.
+The launcher requires local weights. Set `LOOM_RERANK_SCORE=logit` in Loom
+for this BGE model. Restart an independently managed llama.cpp service with
+these settings to apply the slot count.
+
+MiniCPM requires the matching [vision projector](https://github.com/OpenBMB/MiniCPM-OCR/blob/main/docs/llamacpp_deploy.md).
+Allow context for image tokens and up to 8,192 output tokens per request,
+or 16,384 for a retry. Increase `LOOM_OCR_CONCURRENCY` from its default of
+one only when the server has enough parallel slots and context per slot.
+The allowed range is 1–64.
+
+With [Ollama's compatible API](https://docs.ollama.com/api/openai-compatibility)
+running on port 11434, install a chat model supporting structured output and
+[Qwen3 Embedding 4B](https://ollama.com/library/qwen3-embedding:4b). This
+example uses Ollama for titles and embeddings. The reranker must implement
+the separate Jina-style `/v1/rerank` operation.
+
+```sh
+LOOM_INFERENCE_URL=http://127.0.0.1:8080/v1 \
+LOOM_METADATA_URL=http://127.0.0.1:11434/v1 \
+LOOM_METADATA_MODEL=qwen3:4b \
+LOOM_EMBEDDING_URL=http://127.0.0.1:11434/v1 \
+LOOM_EMBEDDING_MODEL=qwen3-embedding:4b \
+LOOM_EMBEDDING_DIMENSIONS=2560 \
+LOOM_RERANK_URL=http://127.0.0.1:8082/v1 \
+LOOM_RERANK_SCORE=logit \
+backend/target/debug/loom
+```
+
+For the three llama.cpp servers above, use the defaults for OCR and local
+titles and set the search endpoints and score scale.
+
+```sh
+LOOM_EMBEDDING_URL=http://127.0.0.1:8081/v1 \
+LOOM_RERANK_URL=http://127.0.0.1:8082/v1 \
+LOOM_RERANK_SCORE=logit \
+backend/target/debug/loom
+```
+
+Relevance search sends the first 50 documents or all available matches in
+one request. The legacy profile uses batches of at most ten. If a standard
+provider rejects a larger request with HTTP 400, 413 or 422, Loom tries
+batches of ten on the same provider. A successful retry sets that limit until
+restart or a reranker change. All batches share the search deadline. Loom sorts the
+entire pool once, then returns the requested range. On any incomplete
+result it keeps the original retrieval order. Smart collection matching
+continues to send up to ten longer passages per request.
+
+For a nonempty query, the [server budget](src/ranking/budget.rs) starts
+before device authentication. Query embedding can use the first 1,300 ms.
+Loom falls back to BM25 when that time expires. Database retrieval and
+reranking must finish within 1,600 ms of the same start. If the database
+cannot supply a result, the server can return HTTP 503. The remaining
+400 ms of the two-second target cover client debounce, transfer and display.
+Network and client delays can exceed this allowance. Empty library browsing,
+document indexing and smart collection matching keep their independent limits.
+
+Both [provider formats](../api/ai.json) limit each candidate to 1,500
+characters. The [local BGE launcher](run-reranker.sh) also limits each
+query and candidate pair to 1,024 tokens including model separators.
+Search currently sends the title and up to 220 characters of preview text.
+
+The reranker returns one `relevance_score` per original zero-based index.
+On llama.cpp b11901 the BGE and Jina GGUFs return raw logits.
+The examples above set `LOOM_RERANK_SCORE=logit`
+for BGE. Qwen3-Reranker-0.6B returns probabilities and uses the default
+`LOOM_RERANK_SCORE=probability`. An out-of-range probability makes Loom reject
+the response and fall back to fused search results.
+
+Loom converts probabilities to logits for the smart collection threshold of
+−3.75. Recheck the threshold when changing models. Set
+`LOOM_RERANK_MODEL=''` to disable reranking. Search then keeps the combined
+BM25 and vector order. Smart matching jobs remain pending until a reranker
+is available. Search falls back to BM25 if it cannot embed a query.
+
+## Migrating an existing installation
+
+Keep `LOOM_AI_URL` at the old server root **without** `/v1`. Leave
+`LOOM_INFERENCE_URL` unset. No local layout weights are needed for this mode.
+
+```sh
+LOOM_AI_URL=http://127.0.0.1:8021 backend/target/debug/loom
+```
+
+Loom calls the original `/v1/ocr` with a complete file, accepts JSON or a
+`multipart/mixed` manifest with hashed PNG attachments, and supports
+`/v1/title`, `/v1/embeddings/model`, `/v1/embeddings` and `/v1/rerank` with the
+old request and response shapes. The old reranker returns raw `score` values.
+Compatibility is outbound. Applications calling an old model server directly
+must continue using that server until migrated.
+
+1. Keep the legacy root and override one role at a time with its new `*_URL`.
+   An override always uses the standard protocol. Set `LOOM_METADATA_MODEL`
+   with `LOOM_METADATA_URL` to supersede the title included by legacy OCR.
+2. Before switching OCR, run `sh backend/fetch-models.sh`. Check model
+   identity and vector width before changing embeddings.
+3. After all roles have moved, remove `LOOM_AI_URL`. If both shared variables
+   exist, `LOOM_INFERENCE_URL` wins. Restart Loom with the same `LOOM_DATA`.
+   Existing originals and transcripts stay in place. Changing providers alone
+   does not schedule a bulk OCR refresh.
+
+`LOOM_REFRESH_PORT` retains the legacy loopback OCR override for supervised
+refreshes. Use `LOOM_RESUME_REFRESH=1` without the port to resume a
+[bulk refresh](../README.md#refresh-existing-ocr) using configured providers.
+
+## Embedding identity
+
+`LOOM_EMBEDDING_MODEL` selects the provider alias. A response that declares
+a model must echo this alias. `LOOM_EMBEDDING_DIMENSIONS` sets the expected
+width. The default `qwen3-embedding-0.6b` and `qwen3-embedding:0.6b` use
+1,024 dimensions. Other aliases keep the previous 2,560 default for
+compatibility. Specify the width explicitly for other models. Each response
+must contain one finite, nonzero vector at index zero. Loom normalizes it
+to unit length before indexing or search.
+
+`LOOM_EMBEDDING_ID` identifies the stored vector space. Set it to a stable,
+human-readable name that includes the checkpoint revision, pooling and
+normalization, especially if a server can swap weights behind an alias.
+For example, use `qwen3-embedding-0.6b/q8_0/revision-2/last-l2-v1`. Matching
+dimensions alone do not make models interchangeable. Reuse an old ID only
+for identical weights and preprocessing. The legacy profile discovers its
+ID and width from the old server.
+
+- The default ID is the model alias plus `/last-l2-v1` for aliases containing
+  `qwen3-embedding`, otherwise `/l2-v1`. The default search index uses
+  `qwen3-embedding-0.6b/last-l2-v1`.
+- `LOOM_EMBEDDING_QUERY_PREFIX` defaults to the retrieval instruction in
+  [config.rs](src/inference/config.rs) for Qwen3 Embedding, otherwise empty.
+  Changing a query prefix does not rebuild stored passages.
+- `LOOM_EMBEDDING_PASSAGE_PREFIX` defaults to empty. A nonempty prefix adds
+  its SHA-256 digest to the stored ID, even with an explicit ID override.
+
+A model or width change queues only incompatible chunks. Each old vector
+retains its actual identity until Loom validates and stores its replacement.
+Switching back reuses all still-compatible vectors. Changes to OCR or page
+order reuse exact matching passage inputs. Deleted chunks take their pending
+jobs with them. A replacement never rewrites the original document.
+
+### Reusing an existing index with another provider
+
+SQLite stores the ID in `document_chunks.model` next to each vector. The
+following query shows which embeddings are present, including a partial rebuild.
+Each vector component occupies four bytes.
+
+```sql
+SELECT model, length(vector) / 4 AS dimensions, count(*) AS chunks
+FROM document_chunks
+WHERE vector IS NOT NULL
+GROUP BY model, length(vector);
+```
+
+The previous Loom server used `Qwen3-Embedding-4B@<GGUF SHA-256>/last-l2-v1`.
+The standard provider default derives the ID from the configured alias, which
+can differ even for identical weights. When serving the same GGUF with the
+same tokenization, passage input, last-token pooling and L2 normalization,
+set `LOOM_EMBEDDING_MODEL=qwen3-embedding-4b` to select that server alias,
+`LOOM_EMBEDDING_DIMENSIONS=2560` and `LOOM_EMBEDDING_ID` to the full existing
+ID. Changing the endpoint alone requires no rebuild. For the new 0.6B
+launcher, remove any 4B overrides. Loom replaces incompatible vectors in
+the background without running OCR or title generation. BM25 covers the
+whole library while the new vectors arrive.
+
+## Scan processing
+
+`sh backend/fetch-models.sh` verifies the SHA-256 pins in [models.lock](models.lock)
+and installs PP-LCNet and PP-DocLayoutV4 in `models/`. Use `LOOM_MODELS` to
+override that directory at setup and runtime. Inference weights live on the
+providers. The backend opens its two local ONNX sessions on first use.
+
+Loom follows the [MiniCPM document parsing workflow](https://github.com/OpenBMB/MiniCPM-OCR/blob/main/docs/minicpm_ocr_1dot0_en.md#document-parsing-workflow).
+It rasterizes PDFs at 144 dpi, applies quarter-turn orientation and local
+deskew, detects regions and reading order, then requests text, table, chart,
+formula or seal recognition. It stores figures locally and assembles Markdown
+and Unicode page ranges in page order. Marginal headers and footers are
+omitted. Loom uses rectangular bounds around detections and keeps tables on
+their original pages. It converts simple OTSL grids to pipe tables, preserves
+merged cells as escaped HTML and retries malformed tables as text. This can produce
+different Markdown from the Python SDK.

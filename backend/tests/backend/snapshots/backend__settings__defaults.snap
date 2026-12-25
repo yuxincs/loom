@@ -1,0 +1,23 @@
+---
+source: tests/backend/settings.rs
+expression: defaults
+---
+{
+  "effective": {
+    "embedding": {
+      "dimensions": 1024,
+      "model": "qwen3-embedding-0.6b",
+      "model_id": "qwen3-embedding-0.6b/last-l2-v1",
+      "passage_prefix": "",
+      "query_prefix": "Instruct: Given a search query, retrieve relevant documents that answer the query\nQuery: "
+    },
+    "metadata": "",
+    "ocr": "minicpm-ocr",
+    "rerank": {
+      "model": "bge-reranker-v2-m3",
+      "score": "probability"
+    }
+  },
+  "legacy_roles": [],
+  "overrides": {}
+}

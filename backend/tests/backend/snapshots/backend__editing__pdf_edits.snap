@@ -1,0 +1,31 @@
+---
+source: tests/backend/editing.rs
+expression: results
+---
+[
+  {
+    "image_pages": [
+      1,
+      2,
+      5
+    ],
+    "pages": 6,
+    "title": "Juniper Bicycle Workshop"
+  },
+  {
+    "image_pages": [
+      1,
+      2,
+      6
+    ],
+    "pages": 6,
+    "title": "Orchard Power Invoice"
+  },
+  {
+    "image_pages": [
+      1
+    ],
+    "pages": 1,
+    "title": "Juniper Bicycle Workshop"
+  }
+]

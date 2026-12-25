@@ -1,0 +1,2 @@
+#!/bin/sh
+exec node script/check-privacy.mjs --cached

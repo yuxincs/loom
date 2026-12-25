@@ -1,0 +1,10 @@
+---
+source: tests/backend/library.rs
+expression: titles
+---
+[
+  "Report",
+  "Untitled",
+  "Untitled",
+  "Untitled"
+]

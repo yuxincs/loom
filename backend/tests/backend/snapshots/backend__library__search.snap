@@ -1,0 +1,102 @@
+---
+source: tests/backend/library.rs
+expression: results
+---
+[
+  {
+    "matches": [
+      "march",
+      "january",
+      "ledger",
+      "bicycle",
+      "hotel"
+    ],
+    "q": "March electricity",
+    "snippet": "Orchard Power March\n# Orchard Power Invoice\n\nMarch service\n\nAccount AC-105\n\nMeter reading 203 kWh\n\nBalance due 61.50 USD\n\n<table><tr><td><img src=\"imgs/input_page_001/000_img_in_image_box_0_0_120_80.png\"></td><td>Paid</t"
+  },
+  {
+    "matches": [
+      "bicycle",
+      "january",
+      "march",
+      "hotel",
+      "ledger"
+    ],
+    "q": "bike brake adjustment",
+    "snippet": "cycle Workshop\n# Juniper Bicycle Workshop\n\nTune up and brake adjustment\n\nSerial VIOLET-71\n\nService total 85 USD\n\n![stamp](imgs/input_page_001/000_img_in_image_box_0_0_120_80.png)"
+  },
+  {
+    "matches": [
+      "hotel",
+      "january",
+      "march",
+      "bicycle",
+      "ledger"
+    ],
+    "q": "lodging Lisbon",
+    "snippet": "rthwind Hotel Receipt\n\nGuest room 204\n\nThree nights in Lisbon\n\nPaid by card 480 EUR"
+  },
+  {
+    "matches": [
+      "january",
+      "march",
+      "ledger",
+      "bicycle",
+      "hotel"
+    ],
+    "q": "Orchard Power Invoice",
+    "snippet": "Orchard Power Invoice\n# Orchard Power Invoice\n\nJanuary service\n\nAccount AC-105\n\nMeter reading 118 kWh\n\nBalance due 42.75 USD\n\n![stamp](imgs/input/000_img_in_image_box_0_0_120_80.png)"
+  },
+  {
+    "matches": [
+      "ledger",
+      "january",
+      "march",
+      "bicycle",
+      "hotel"
+    ],
+    "q": "Rain gauge",
+    "snippet": "ing tray | 207 |\n| 070 | Planting tray | 210 |\n| 071 | Rain gauge | 213 |\n| 072 | Planting tray | 216 |"
+  },
+  {
+    "filter": {
+      "q": "AC-105"
+    },
+    "matches": [
+      "january",
+      "march"
+    ],
+    "total": 2
+  },
+  {
+    "filter": {
+      "q": "doesnotexist"
+    },
+    "matches": [],
+    "total": 0
+  },
+  {
+    "filter": "?sort=title",
+    "matches": [
+      "ledger",
+      "bicycle",
+      "hotel",
+      "january",
+      "march"
+    ],
+    "total": 5
+  },
+  {
+    "filter": "?ids=2,4&sort=title",
+    "matches": [
+      "hotel",
+      "march"
+    ],
+    "total": 2
+  },
+  {
+    "filter": "?collection=9999",
+    "matches": [],
+    "total": 0
+  }
+]

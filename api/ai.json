@@ -1,0 +1,1476 @@
+{
+  "openapi": "3.0.3",
+  "x-internal": true,
+  "info": {
+    "title": "Loom provider API (internal)",
+    "version": "1.3.0",
+    "description": "Outbound HTTP requests made by Loom. These operations belong to independently configured model providers. Loom does not expose them on its web or device listeners. Each provider implements only the roles routed to it. The default profile uses nonstreaming chat, embeddings and Jina-style reranking. The 1.1 document profile remains available with LOOM_AI_URL. Ignore unrecognized response fields. Never redirect requests containing document data or credentials."
+  },
+  "paths": {
+    "/v1/chat/completions": {
+      "post": {
+        "x-internal": true,
+        "tags": [
+          "Model provider"
+        ],
+        "operationId": "completeDocumentTask",
+        "summary": "Read a cropped image or generate a document title",
+        "description": "OCR and title generation use different models and may be served by different hosts. Only text is returned. The backend performs page layout, reading order, Markdown assembly, title validation and image storage.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/OcrRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/TitleRequest"
+                  }
+                ]
+              },
+              "examples": {
+                "ocr": {
+                  "value": {
+                    "model": "minicpm-ocr",
+                    "stream": false,
+                    "temperature": 0,
+                    "max_tokens": 8192,
+                    "messages": [
+                      {
+                        "role": "user",
+                        "content": [
+                          {
+                            "type": "image_url",
+                            "image_url": {
+                              "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="
+                            }
+                          },
+                          {
+                            "type": "text",
+                            "text": "Text Recognition:"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "title": {
+                  "value": {
+                    "model": "title-model",
+                    "stream": false,
+                    "temperature": 0,
+                    "max_tokens": 256,
+                    "messages": [
+                      {
+                        "role": "system",
+                        "content": "Return a document title as JSON."
+                      },
+                      {
+                        "role": "user",
+                        "content": "# Orchard Power Invoice\nMarch 2031"
+                      }
+                    ],
+                    "response_format": {
+                      "type": "json_schema",
+                      "json_schema": {
+                        "name": "document_title",
+                        "strict": true,
+                        "schema": {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "title"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One complete nonstreaming response. OCR tables can use OTSL or Markdown. Formula content uses LaTeX.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatResponse"
+                },
+                "examples": {
+                  "ocr": {
+                    "value": {
+                      "choices": [
+                        {
+                          "finish_reason": "stop",
+                          "message": {
+                            "role": "assistant",
+                            "content": "Orchard Power Invoice"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "title": {
+                    "value": {
+                      "choices": [
+                        {
+                          "finish_reason": "stop",
+                          "message": {
+                            "role": "assistant",
+                            "content": "{\"title\":\"Orchard Power Invoice, March 2031\"}"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Provider rejected the request or is unavailable. Loom uses HTTP status codes and ignores error bodies. Do not redirect. A transport failure, throttling or outage may be retried."
+          }
+        }
+      }
+    },
+    "/v1/embeddings": {
+      "post": {
+        "operationId": "embedContent",
+        "summary": "Embed one query or passage",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/EmbeddingRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LegacyEmbeddingRequest"
+                  }
+                ]
+              },
+              "examples": {
+                "standard": {
+                  "value": {
+                    "model": "example-3d",
+                    "input": "Orchard Power Invoice",
+                    "encoding_format": "float"
+                  }
+                },
+                "legacy": {
+                  "value": {
+                    "content": "Orchard Power Invoice",
+                    "query": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response for the configured provider profile.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/EmbeddingResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LegacyEmbeddingResponse"
+                    }
+                  ]
+                },
+                "examples": {
+                  "standard": {
+                    "value": {
+                      "model": "example-3d",
+                      "data": [
+                        {
+                          "index": 0,
+                          "embedding": [
+                            0.1,
+                            0.3,
+                            0.6
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "legacy": {
+                    "value": {
+                      "model_id": "example-3d/v1",
+                      "embedding": [
+                        0,
+                        0.6,
+                        0.8
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request. Only the legacy profile specifies an error body. Other providers may return any body."
+          },
+          "413": {
+            "description": "Payload too large. Only the legacy profile specifies an error body. Other providers may return any body."
+          },
+          "422": {
+            "description": "Invalid content. Only the legacy profile specifies an error body. Other providers may return any body."
+          },
+          "502": {
+            "description": "Inference failed. Only the legacy profile specifies an error body. Other providers may return any body."
+          },
+          "503": {
+            "description": "Service unavailable. Only the legacy profile specifies an error body. Other providers may return any body."
+          },
+          "504": {
+            "description": "Inference timed out. Only the legacy profile specifies an error body. Other providers may return any body."
+          },
+          "default": {
+            "description": "Provider rejected the request or is unavailable. Loom uses HTTP status codes and ignores error bodies. Do not redirect. A transport failure, throttling or outage may be retried."
+          }
+        },
+        "x-internal": true,
+        "tags": [
+          "Model provider",
+          "Loom AI 1.1"
+        ],
+        "description": "Standard requests send model, input and encoding_format. Legacy requests send content and query. Return the matching response shape. The embedding width and revision identify the search index."
+      }
+    },
+    "/v1/embeddings/model": {
+      "get": {
+        "operationId": "getEmbeddingModel",
+        "summary": "Read the configured embedding model and vector size without running inference",
+        "responses": {
+          "200": {
+            "description": "The model identity and dimensions used by POST /v1/embeddings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "model_id",
+                    "dimensions"
+                  ],
+                  "properties": {
+                    "model_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Embedding model name, checkpoint SHA-256 and versioned pooling and normalization scheme."
+                    },
+                    "dimensions": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "example": 2560
+                    }
+                  }
+                },
+                "examples": {
+                  "legacy": {
+                    "value": {
+                      "model_id": "example-3d/v1",
+                      "dimensions": 3
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-internal": true,
+        "tags": [
+          "Loom AI 1.1"
+        ]
+      }
+    },
+    "/v1/ocr": {
+      "post": {
+        "operationId": "recognizeDocument",
+        "summary": "Extract Markdown and a title from a PDF, PNG or JPEG up to 32 MiB",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The first part of a multipart response is the application/json manifest. Each distinct SHA-256 has one image/png part in ascending digest order, with a Content-ID header containing the lowercase digest enclosed in angle brackets. Every part includes Content-Length. A response without figures contains only the manifest. Consumers must validate the length, SHA-256 and closing boundary before publishing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OcrDocument"
+                },
+                "examples": {
+                  "legacy": {
+                    "value": {
+                      "title": "Orchard Power Invoice",
+                      "markdown": "Orchard Power Invoice",
+                      "page_ranges": [
+                        {
+                          "page": 1,
+                          "start": 0,
+                          "end": 21
+                        }
+                      ],
+                      "page_corrections": [],
+                      "images": {},
+                      "metadata_ms": 0.35
+                    }
+                  }
+                }
+              },
+              "multipart/mixed": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "manifest"
+                  ],
+                  "properties": {
+                    "manifest": {
+                      "$ref": "#/components/schemas/OcrManifest"
+                    },
+                    "images": {
+                      "type": "array",
+                      "description": "One image/png part per unique digest, linked by Content-ID.",
+                      "items": {
+                        "type": "string",
+                        "format": "binary"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Inference failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Inference timed out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Send one PDF of up to 100 pages, a single-frame PNG or a JPEG. PDF pages render at 144 dpi. Each page or image may contain up to 40 megapixels. JSON includes the recognized text and figure geometry. Set `Accept: multipart/mixed` to include the image manifest and rectangular PNG crops. Crop failures fail the multipart request. Errors use JSON.",
+        "x-internal": true,
+        "tags": [
+          "Loom AI 1.1"
+        ]
+      }
+    },
+    "/v1/rerank": {
+      "post": {
+        "operationId": "rerankPassages",
+        "summary": "Score a candidate pool",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RerankRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LegacyRerankRequest"
+                  }
+                ]
+              },
+              "examples": {
+                "standard": {
+                  "value": {
+                    "model": "bge-reranker-v2-m3",
+                    "query": "power bill",
+                    "documents": [
+                      "Travel receipt",
+                      "Orchard Power Invoice"
+                    ]
+                  }
+                },
+                "legacy": {
+                  "value": {
+                    "query": "power bill",
+                    "documents": [
+                      "Travel receipt",
+                      "Orchard Power Invoice"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response for the configured provider profile.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RerankResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LegacyRerankResponse"
+                    }
+                  ]
+                },
+                "examples": {
+                  "standard": {
+                    "value": {
+                      "results": [
+                        {
+                          "index": 1,
+                          "relevance_score": 0.93
+                        },
+                        {
+                          "index": 0,
+                          "relevance_score": 0.001
+                        }
+                      ]
+                    }
+                  },
+                  "legacy": {
+                    "value": {
+                      "model_id": "example-ranker/v1",
+                      "results": [
+                        {
+                          "index": 1,
+                          "score": 2.5867
+                        },
+                        {
+                          "index": 0,
+                          "score": -6.9068
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request. Only the legacy profile specifies an error body. Other providers may return any body."
+          },
+          "413": {
+            "description": "Payload too large. Only the legacy profile specifies an error body. Other providers may return any body."
+          },
+          "422": {
+            "description": "Invalid content. Only the legacy profile specifies an error body. Other providers may return any body."
+          },
+          "502": {
+            "description": "Inference failed. Only the legacy profile specifies an error body. Other providers may return any body."
+          },
+          "503": {
+            "description": "Service unavailable. Only the legacy profile specifies an error body. Other providers may return any body."
+          },
+          "504": {
+            "description": "Inference timed out. Only the legacy profile specifies an error body. Other providers may return any body."
+          },
+          "default": {
+            "description": "Provider rejected the request or is unavailable. Loom uses HTTP status codes and ignores error bodies. Do not redirect. A transport failure, throttling or outage may be retried."
+          }
+        },
+        "description": "Standard Jina-style search requests include model, query and up to 50 documents. If a provider rejects more than ten documents with HTTP 400, 413 or 422, Loom retries in batches of up to ten. Legacy requests always send at most ten, omit model and expect raw score values and a model_id. Smart collections send at most ten passages per request with either profile. Return each zero-based input index exactly once within its request. Search ranks the whole pool together and keeps the combined retrieval order if any batch fails.",
+        "x-internal": true,
+        "tags": [
+          "Model provider",
+          "Loom AI 1.1"
+        ]
+      }
+    },
+    "/v1/title": {
+      "post": {
+        "operationId": "suggestTitle",
+        "summary": "Suggest a title from document content",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "content"
+                ],
+                "properties": {
+                  "content": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              },
+              "examples": {
+                "legacy": {
+                  "value": {
+                    "content": "# Orchard Power Invoice\nMarch 2031"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Inference result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "title"
+                  ],
+                  "properties": {
+                    "title": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "legacy": {
+                    "value": {
+                      "title": "Orchard Power Invoice"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Inference failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Inference timed out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-internal": true,
+        "tags": [
+          "Loom AI 1.1"
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string"
+          }
+        }
+      },
+      "OcrFigure": {
+        "type": "object",
+        "description": "Pixel coordinates use the rendered page or decoded image. Rendering honors PDF page rotation. The origin is at the top left. X increases to the right and Y increases downwards.",
+        "required": [
+          "page",
+          "bbox",
+          "page_width",
+          "page_height",
+          "angle"
+        ],
+        "properties": {
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "One-based page within this OCR input."
+          },
+          "bbox": {
+            "type": "array",
+            "description": "Half-open [x0, y0, x1, y1] crop of positive area within the processed canvas.",
+            "minItems": 4,
+            "maxItems": 4,
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
+          "page_width": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000
+          },
+          "page_height": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000
+          },
+          "angle": {
+            "type": "number",
+            "format": "double",
+            "minimum": -360,
+            "maximum": 360,
+            "description": "Total additional counterclockwise rotation of this figure's page, including orientation correction and deskew. The box refers to the corrected canvas."
+          },
+          "polygon": {
+            "type": "array",
+            "description": "Optional mask with absolute [x, y] vertices in processed page coordinates. Vertices may extend outside the page. Clip the mask to the crop when rendering. Use the rectangular crop when absent.",
+            "minItems": 3,
+            "maxItems": 4096,
+            "items": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": {
+                "type": "integer",
+                "minimum": -200000,
+                "maximum": 200000
+              }
+            }
+          }
+        }
+      },
+      "OcrPageRange": {
+        "type": "object",
+        "description": "One physical input page. Offsets count Unicode scalar values in markdown, starting at zero. The start is inclusive and the end is exclusive. Empty pages have equal offsets.",
+        "required": [
+          "page",
+          "start",
+          "end"
+        ],
+        "properties": {
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "start": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "end": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "PageCorrection": {
+        "type": "object",
+        "description": "Applied orientation correction relative to raw image pixels or the PDF page after intrinsic rotation. The corrected page has an expanded white canvas.",
+        "required": [
+          "page",
+          "clockwise",
+          "confidence",
+          "deskew"
+        ],
+        "properties": {
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "clockwise": {
+            "type": "integer",
+            "enum": [
+              0,
+              90,
+              180,
+              270
+            ]
+          },
+          "confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "deskew": {
+            "type": "number",
+            "minimum": -5,
+            "maximum": 5,
+            "description": "Additional clockwise correction in degrees for small text-line tilt."
+          }
+        }
+      },
+      "OcrDocument": {
+        "type": "object",
+        "required": [
+          "title",
+          "markdown",
+          "page_ranges",
+          "images",
+          "metadata_ms"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "markdown": {
+            "type": "string"
+          },
+          "page_corrections": {
+            "type": "array",
+            "description": "Physical pages with a correction, in ascending page order. Empty or absent for upright pages and older services.",
+            "items": {
+              "$ref": "#/components/schemas/PageCorrection"
+            }
+          },
+          "page_ranges": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "description": "One range per input page, in order starting at page 1. A single image has one range. Only whitespace separators may fall between ranges.",
+            "items": {
+              "$ref": "#/components/schemas/OcrPageRange"
+            }
+          },
+          "images": {
+            "type": "object",
+            "description": "Geometry keyed by the relative source in MiniCPM Markdown or HTML. Only recognized figures with usable geometry are included.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/OcrFigure"
+            }
+          },
+          "metadata_ms": {
+            "type": "number",
+            "format": "double",
+            "minimum": 0,
+            "description": "Elapsed milliseconds for title extraction from the recognized Markdown, including any fallback."
+          }
+        }
+      },
+      "OcrManifest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/OcrDocument"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "images": {
+                "type": "object",
+                "additionalProperties": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/OcrFigure"
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "sha256",
+                        "bytes"
+                      ],
+                      "properties": {
+                        "sha256": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$",
+                          "description": "SHA-256 of the exact PNG bytes."
+                        },
+                        "bytes": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 1,
+                          "description": "PNG length in bytes."
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
+      "Model": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Deployment name or alias configured for this role. A provider must route that alias to the requested model."
+      },
+      "OcrImage": {
+        "type": "object",
+        "required": [
+          "type",
+          "image_url"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "image_url"
+            ]
+          },
+          "image_url": {
+            "type": "object",
+            "required": [
+              "url"
+            ],
+            "properties": {
+              "url": {
+                "type": "string",
+                "description": "A single cropped region encoded as a PNG data URL. No file paths or external URLs.",
+                "pattern": "^data:image/png;base64,[A-Za-z0-9+/]+={0,2}$"
+              }
+            }
+          }
+        }
+      },
+      "OcrPrompt": {
+        "type": "object",
+        "required": [
+          "type",
+          "text"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "text"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "enum": [
+              "Text Recognition:",
+              "Table Recognition:",
+              "Chart to Table:",
+              "Formula Recognition:",
+              "Seal Recognition:"
+            ]
+          }
+        }
+      },
+      "OcrRequest": {
+        "type": "object",
+        "required": [
+          "model",
+          "stream",
+          "temperature",
+          "max_tokens",
+          "messages"
+        ],
+        "properties": {
+          "model": {
+            "$ref": "#/components/schemas/Model"
+          },
+          "stream": {
+            "type": "boolean",
+            "enum": [
+              false
+            ]
+          },
+          "temperature": {
+            "type": "number",
+            "enum": [
+              0
+            ]
+          },
+          "max_tokens": {
+            "type": "integer",
+            "enum": [
+              8192,
+              16384
+            ]
+          },
+          "frequency_penalty": {
+            "type": "number",
+            "enum": [
+              0.8
+            ],
+            "description": "Only sent when retrying a detected repeat loop."
+          },
+          "messages": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1,
+            "items": {
+              "type": "object",
+              "required": [
+                "role",
+                "content"
+              ],
+              "properties": {
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "user"
+                  ]
+                },
+                "content": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/OcrImage"
+                      },
+                      {
+                        "$ref": "#/components/schemas/OcrPrompt"
+                      }
+                    ]
+                  },
+                  "description": "The image comes first and the recognition instruction comes second."
+                }
+              }
+            }
+          }
+        }
+      },
+      "Title": {
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240,
+            "description": "A single trimmed title without control characters."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TitleRequest": {
+        "type": "object",
+        "required": [
+          "model",
+          "stream",
+          "temperature",
+          "max_tokens",
+          "messages",
+          "response_format"
+        ],
+        "properties": {
+          "model": {
+            "$ref": "#/components/schemas/Model"
+          },
+          "stream": {
+            "type": "boolean",
+            "enum": [
+              false
+            ]
+          },
+          "temperature": {
+            "type": "number",
+            "enum": [
+              0
+            ]
+          },
+          "max_tokens": {
+            "type": "integer",
+            "enum": [
+              256
+            ]
+          },
+          "messages": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "object",
+              "required": [
+                "role",
+                "content"
+              ],
+              "properties": {
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "system",
+                    "user"
+                  ]
+                },
+                "content": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "description": "A system instruction followed by up to 12,000 UTF-8 bytes of OCR Markdown. Long documents may contain selected passages in source order with […] between nonadjacent passages."
+          },
+          "response_format": {
+            "type": "object",
+            "required": [
+              "type",
+              "json_schema"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "json_schema"
+                ]
+              },
+              "json_schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "strict",
+                  "schema"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "enum": [
+                      "document_title"
+                    ]
+                  },
+                  "strict": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ]
+                  },
+                  "schema": {
+                    "type": "object",
+                    "description": "JSON Schema requesting exactly one required string property named title.",
+                    "example": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "title"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "ChatResponse": {
+        "type": "object",
+        "required": [
+          "choices"
+        ],
+        "properties": {
+          "choices": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1,
+            "items": {
+              "type": "object",
+              "required": [
+                "message",
+                "finish_reason"
+              ],
+              "properties": {
+                "message": {
+                  "type": "object",
+                  "required": [
+                    "content"
+                  ],
+                  "properties": {
+                    "content": {
+                      "type": "string",
+                      "description": "Plain recognition output for OCR. For metadata this string encodes a JSON object matching Title."
+                    }
+                  }
+                },
+                "finish_reason": {
+                  "type": "string",
+                  "enum": [
+                    "stop",
+                    "length"
+                  ],
+                  "description": "Only stop is publishable. A length cutoff may trigger a bounded OCR retry."
+                }
+              }
+            }
+          }
+        }
+      },
+      "EmbeddingRequest": {
+        "type": "object",
+        "required": [
+          "model",
+          "input",
+          "encoding_format"
+        ],
+        "properties": {
+          "model": {
+            "$ref": "#/components/schemas/Model"
+          },
+          "input": {
+            "type": "string",
+            "minLength": 1,
+            "description": "One query or passage. Loom already added the configured instruction or prefix."
+          },
+          "encoding_format": {
+            "type": "string",
+            "enum": [
+              "float"
+            ]
+          }
+        }
+      },
+      "EmbeddingResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "description": "If present, this must echo the requested model alias. Configure a separate revision-aware LOOM_EMBEDDING_ID for the stored index."
+          },
+          "data": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1,
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "embedding"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer",
+                  "enum": [
+                    0
+                  ]
+                },
+                "embedding": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 65536,
+                  "items": {
+                    "type": "number",
+                    "format": "float"
+                  },
+                  "description": "One nonzero, finite vector of the configured width. Loom applies L2 normalization."
+                }
+              }
+            }
+          }
+        }
+      },
+      "RerankRequest": {
+        "type": "object",
+        "required": [
+          "model",
+          "query",
+          "documents"
+        ],
+        "properties": {
+          "model": {
+            "$ref": "#/components/schemas/Model"
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1500
+          },
+          "documents": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1500
+            }
+          }
+        }
+      },
+      "RerankResponse": {
+        "type": "object",
+        "required": [
+          "results"
+        ],
+        "properties": {
+          "model": {
+            "$ref": "#/components/schemas/Model"
+          },
+          "results": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "relevance_score"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 49
+                },
+                "relevance_score": {
+                  "type": "number",
+                  "description": "Higher is better. A finite probability in [0,1] by default. Set LOOM_RERANK_SCORE=logit for a provider returning finite raw logits."
+                }
+              }
+            },
+            "description": "One entry for every document. Each zero-based input index must occur exactly once. Entries may be returned in any order."
+          }
+        }
+      },
+      "LegacyEmbeddingRequest": {
+        "type": "object",
+        "required": [
+          "content"
+        ],
+        "properties": {
+          "content": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1500
+          },
+          "query": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "LegacyEmbeddingResponse": {
+        "type": "object",
+        "required": [
+          "model_id",
+          "embedding"
+        ],
+        "properties": {
+          "model_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Matches the configured model ID returned by GET /v1/embeddings/model."
+          },
+          "embedding": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "float"
+            },
+            "minItems": 1,
+            "description": "Must match GET /v1/embeddings/model. The original Qwen3 deployment returns 2560 values."
+          }
+        }
+      },
+      "LegacyRerankRequest": {
+        "type": "object",
+        "required": [
+          "query",
+          "documents"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1500,
+            "description": "Nonblank text."
+          },
+          "documents": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1500,
+              "description": "Nonblank text."
+            }
+          }
+        }
+      },
+      "LegacyRerankResponse": {
+        "type": "object",
+        "required": [
+          "model_id",
+          "results"
+        ],
+        "properties": {
+          "model_id": {
+            "type": "string",
+            "description": "Reranker name, checkpoint hash and inference settings."
+          },
+          "results": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 10,
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "score"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9,
+                  "description": "Zero-based position in the original candidate list."
+                },
+                "score": {
+                  "type": "number",
+                  "format": "float",
+                  "description": "Raw relevance logit. Higher is better."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "providerToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Optional server-side key for this provider. Independent from device authorization."
+      }
+    }
+  },
+  "security": [
+    {},
+    {
+      "providerToken": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Model provider",
+      "description": "Route each role to an implementation of the indicated subset."
+    },
+    {
+      "name": "Loom AI 1.1",
+      "description": "Compatibility with the earlier service. Only this profile receives complete document files."
+    }
+  ]
+}
