@@ -166,9 +166,9 @@ id_ed25519*
 *.rar
 
 # Only the reviewed synthetic uploads and application icon are public.
-!/backend/tests/backend/fixtures/bicycle.pdf
-!/backend/tests/backend/fixtures/hotel.jpg
-!/backend/tests/backend/fixtures/january.png
-!/backend/tests/backend/fixtures/ledger.pdf
-!/backend/tests/backend/fixtures/march.pdf
+!/e2e/testdata/bicycle.pdf
+!/e2e/testdata/hotel.jpg
+!/e2e/testdata/january.png
+!/e2e/testdata/ledger.pdf
+!/e2e/testdata/march.pdf
 !/ios/Loom/Assets.xcassets/AppIcon.appiconset/AppIcon.png

@@ -39,7 +39,7 @@ server allowlists public docs assets. Neither listener provides a model API.
 
 Run `npm --prefix api run build` for public docs and clients,
 `npm --prefix api run check:private` for the private specification and examples,
-and `cargo backend-test` for HTTP behavior with disposable local fixtures.
+and `cargo e2e --http` for HTTP behavior with disposable local fixtures.
 The checks exercise old requests, mixed providers, credential isolation, crash
 recovery, embedding migration and exclusion of stale private docs.
 

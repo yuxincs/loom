@@ -1,4 +1,4 @@
-//! Debug-only layout and OCR records for the disposable serial HTTP suite.
+//! Debug-only layout and OCR records for the isolated E2E clients.
 use super::{pages::PageRange, pipeline, Extraction, PageCorrection};
 use crate::inference::Client;
 use anyhow::{ensure, Context, Result};

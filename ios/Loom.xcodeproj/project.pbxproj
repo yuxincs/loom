@@ -75,9 +75,21 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		101000000000000000000004 = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = LoomUITests;
+			isa = PBXGroup;
+			children = (101000000000000000000021,);
+			name = LoomUITests;
+			path = "../e2e/ios";
 			sourceTree = "<group>";
+		};
+		101000000000000000000021 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = LoomUITests.swift;
+			sourceTree = "<group>";
+		};
+		101000000000000000000022 = {
+			isa = PBXBuildFile;
+			fileRef = 101000000000000000000021;
 		};
 		101000000000000000000007 = {
 			isa = PBXFileReference;
@@ -92,7 +104,6 @@
 			buildPhases = (10100000000000000000000E, 10100000000000000000000F, 101000000000000000000010,);
 			buildRules = ();
 			dependencies = (101000000000000000000012,);
-			fileSystemSynchronizedGroups = (101000000000000000000004,);
 			name = LoomUITests;
 			packageProductDependencies = ();
 			productName = LoomUITests;
@@ -102,7 +113,7 @@
 		10100000000000000000000E = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = ();
+			files = (101000000000000000000022,);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		10100000000000000000000F = {

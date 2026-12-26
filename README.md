@@ -754,73 +754,44 @@ submit samples.
 
 ## Verification
 
-Run `sh script/lint-rust.sh` to check the production backend and isolated
-fixture build. Loom forbids unsafe Rust in its own code. The ONNX runtime
-uses third-party bindings.
+Run `cargo e2e` from the repository root. The Rust harness starts the HTTP,
+web and iOS clients in parallel. Each gets a private temporary directory,
+backend, database, loopback ports and deterministic model fixtures. Tests
+within a client run serially. Setup uploads all five [synthetic
+documents](e2e/testdata/) over HTTP and waits for every document and chunk
+to finish indexing. No model downloads or running deployment are needed.
 
-Run the serial Rust backend suite from the repository root.
-
-```sh
-cargo backend-test
-```
-
-The suite starts a backend and deterministic Rust provider fixtures on fresh
-loopback ports. It exercises the current and legacy provider protocols. It needs no
-model weights, Python environment or external services. Setup uploads all
-five fictional documents over HTTP
-and waits for every document and passage to finish processing. Tests cover
-retrieval, search and reranking, thumbnails, page edits and merges, vector
-reuse, metadata regeneration, live model changes and rollback, latency metrics,
-AI outages and disconnects, refreshes, shared images, manual and smart
-collections, schema migration, deletion and crash recovery. Temporary TLS
-credentials exercise the device API, revocation, simultaneous upload retries,
-restart recovery and the separation of local and device listeners. A supervisor
-stops the processes and removes their private temporary directory on
-success, failure or interruption.
-
-Review golden outputs in `backend/tests/backend/snapshots/`. Use
-`INSTA_UPDATE=always cargo backend-test` only for an intentional change.
-Inspect the changes and run `cargo backend-test` again with snapshot updates
-disabled. See [AGENTS.md](AGENTS.md) for the backend testing policy.
-
-The runner prints elapsed time through cleanup. For the full command time,
-including Cargo compilation, use `/usr/bin/time -p cargo backend-test`.
-
-Run `cargo backend-test -- --ios-ui` on a Mac with Xcode to exercise the
-[iOS client on disposable simulators](ios/README.md#development) against
-the same synthetic corpus. The normal Rust suite does not require Xcode.
-
-### Optional browser checks
-
-The browser tests use Chrome and Playwright. After building the frontend,
-run the reader and upload checks. They intercept every request and cover
-whole-window drops, early access, live OCR and indexing, sidebar edits,
-merge order, delete confirmations, retries and cache eviction.
+The full suite requires the Rust and PDF tools listed under [Development](#development),
+Node, Chrome and [Xcode with the iOS simulator runtimes](ios/README.md#development).
+Install the web dependencies once or when their lockfiles change.
 
 ```sh
-uv run --isolated --no-project --with playwright python -B tests/drop_upload.py
-uv run --isolated --no-project --with playwright python -B tests/upload_retry.py
-uv run --isolated --no-project --with playwright python -B tests/pdf_edits.py
-uv run --isolated --no-project --with playwright python -B tests/document_cache.py
-uv run --isolated --no-project --with playwright python -B tests/reprocess.py
-uv run --isolated --no-project --with playwright python -B tests/duplicates.py
+npm ci --prefix api
+npm ci --prefix frontend
+npm ci --prefix e2e/web
+cargo e2e
 ```
 
-The smoke test starts a temporary Core library on port 8022 and uses the
-configured model providers. It uploads the synthetic January invoice and
-checks OCR, title generation, download integrity, search, metrics, deletion
-and public documentation isolation.
+| Command | Coverage |
+| --- | --- |
+| `cargo e2e --http` | Public HTTP API, legacy compatibility, storage invariants, provider failures and crash recovery |
+| `cargo e2e --web` | React in headless Chrome, including the reader, cache, uploads, edit retries, metrics and public docs |
+| `cargo e2e --ios` | SwiftUI over authenticated HTTPS on fresh iPhone and iPad simulators in sequence |
+| `cargo e2e --http --web` | HTTP and browser tests in parallel without Xcode |
 
-```sh
-uv run --isolated --no-project --with playwright python -B tests/browser_smoke.py
-```
+Each client follows the same [scenarios](e2e/scenarios.json) for search and
+collections, PDF review and reprocessing, duplicate uploads, and merging and
+editing a copy. Client-specific regressions live alongside the shared drivers
+under [e2e/](e2e/). The web runner builds the frontend and docs in its
+temporary library. It can run a subset with
+`E2E_WEB_GREP='editing\.spec' cargo e2e --web`.
 
-The virtual window and Markdown checks load the built frontend from disk
-and intercept all requests. The metrics check loads the frontend from port
-8020 and intercepts API traffic with synthetic fixtures.
+The runner reports elapsed times through cleanup and fails if any selected
+client fails. Use `/usr/bin/time -p cargo e2e` to include compilation.
+`cargo backend-test` remains an alias for the HTTP suite.
 
-```sh
-uv run --isolated --no-project --with playwright python -B tests/virtual_window.py
-uv run --isolated --no-project --with playwright python -B tests/metrics_ui.py
-uv run --isolated --no-project --with playwright python -B tests/ocr_markdown.py
-```
+Run `sh script/lint-rust.sh` for the production server and fixture build,
+and `npm --prefix e2e/web run typecheck` for the browser driver. For
+intentional HTTP golden changes, run `INSTA_UPDATE=always cargo e2e --http`,
+review [the snapshots](e2e/http/snapshots/), then rerun with updates disabled.
+See [AGENTS.md](AGENTS.md) for the test policy.

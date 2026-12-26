@@ -7,11 +7,11 @@ import { lstatSync, readFileSync } from "node:fs";
 // Pin bytes as well as paths. Accidentally replacing a fictional upload with a
 // real scan must fail even though Git already knows the fixture's filename.
 const assets = new Map([
-  ["backend/tests/backend/fixtures/bicycle.pdf", "910adc0047398335cfb6d33255e097ae7cf02e5f23f28698a0ae1eac719d44ec"],
-  ["backend/tests/backend/fixtures/hotel.jpg", "c1af6d5f11aad09ab23836a9dc5e58fc540d0710ffcc320ac9f23206e0ef8e72"],
-  ["backend/tests/backend/fixtures/january.png", "c1be947694c530faf92c1c0324af39b082cabc78e7036a64d950053528c7f37d"],
-  ["backend/tests/backend/fixtures/ledger.pdf", "4b5307461c0b21f5f71b8eeabd28340a0193bfb2f82755fd7689ab456ca2e6eb"],
-  ["backend/tests/backend/fixtures/march.pdf", "2f8ddd4c93afce14d4423c6462c81547b48f395871c06b7c5d6c2b6a43422e3c"],
+  ["e2e/testdata/bicycle.pdf", "910adc0047398335cfb6d33255e097ae7cf02e5f23f28698a0ae1eac719d44ec"],
+  ["e2e/testdata/hotel.jpg", "c1af6d5f11aad09ab23836a9dc5e58fc540d0710ffcc320ac9f23206e0ef8e72"],
+  ["e2e/testdata/january.png", "c1be947694c530faf92c1c0324af39b082cabc78e7036a64d950053528c7f37d"],
+  ["e2e/testdata/ledger.pdf", "4b5307461c0b21f5f71b8eeabd28340a0193bfb2f82755fd7689ab456ca2e6eb"],
+  ["e2e/testdata/march.pdf", "2f8ddd4c93afce14d4423c6462c81547b48f395871c06b7c5d6c2b6a43422e3c"],
   ["ios/Loom/Assets.xcassets/AppIcon.appiconset/AppIcon.png", "c5e436bc117cee28fc45581541701e5c377952d9f7eb1e402a23b2ab169935a9"],
 ]);
 
@@ -114,7 +114,10 @@ function check() {
   if (mode !== "--cached" && mode !== "--worktree") throw new Error();
   if (git(["rev-parse", "--show-prefix"]).toString().trim()) throw new Error();
   // Reject forced additions before loading any potentially large or private blobs.
-  const ignored = list("--cached", "--ignored", "--exclude-per-directory=.gitignore");
+  // A renamed fixture may be gone from disk but still present in the old index.
+  // Check every indexed path at commit time, including missing working copies.
+  const ignored = list("--cached", "--ignored", "--exclude-per-directory=.gitignore")
+    .filter(file => mode === "--cached" || lstatSync(file, { throwIfNoEntry: false }));
   if (ignored.length) {
     console.error("Loom privacy check: ignored files in index", ignored.length);
     process.exitCode = 1;

@@ -230,6 +230,7 @@ export default function DocumentWindow({ first, params, mode, children }) {
               return document ? (
                 <div
                   key={document.id}
+                  data-id={document.id}
                   className="item"
                   role="listitem"
                   aria-posinset={index + 1}

@@ -1,0 +1,15 @@
+{
+  "name": "loom-web-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "pretest": "tsc --noEmit && node build.mjs",
+    "test": "playwright test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "26.6.12",
+    "typescript": "7.1.2"
+  }
+}

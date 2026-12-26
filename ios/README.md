@@ -109,13 +109,16 @@ from the repository root with Xcode selected.
 ```sh
 xcodebuild -project ios/Loom.xcodeproj -scheme Loom -configuration Release \
   -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
-cargo backend-test -- --ios-ui
+cargo e2e --ios
 ```
 
 The UI checks require the [backend test prerequisites](../README.md#development)
 and an installed iOS simulator runtime for iPhone 17 Pro and 11-inch iPad Air
-(M3). The Rust harness starts disposable Core and AI processes, uploads all
-five synthetic documents and waits for indexing. The harness creates fresh
+(M3). The Rust harness starts a disposable Core server and local model
+fixtures, uploads the [synthetic documents](../e2e/testdata/) and waits for
+indexing. The [XCTest adapter](../e2e/ios/LoomUITests.swift) runs each
+[shared scenario](../e2e/scenarios.json) through the app using the document
+IDs from that run. The harness creates fresh
 simulators serially, installs a temporary test CA in each, seeds a photo
 fixture and uses XCTest against Core over HTTPS. Simulator-only checks
 interrupt an upload, simulate login and deletion failures, then check the

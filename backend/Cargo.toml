@@ -59,7 +59,7 @@ signal-hook = "0.3"
 rustix = { version = "1", features = ["process"] }
 
 [[test]]
-name = "backend"
-path = "tests/backend/main.rs"
+name = "e2e"
+path = "../e2e/main.rs"
 harness = false
 required-features = ["test-fixtures"]
