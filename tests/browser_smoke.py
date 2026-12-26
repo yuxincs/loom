@@ -1,32 +1,12 @@
-import io
 import os
 import sqlite3
 import subprocess
 import tempfile
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
-buf = io.BytesIO()
-im = Image.new("RGB", (1100, 480), "white")
-draw = ImageDraw.Draw(im)
-for i, t in enumerate(
-    [
-        "Loom Observatory Report",
-        "Annual telescope inspection",
-        "Testing automatic document processing",
-    ]
-):
-    draw.text(
-        (40, 40 + i * 125),
-        t,
-        font=ImageFont.truetype(
-            "/System/Library/Fonts/Helvetica.ttc", 60 if not i else 36
-        ),
-        fill="black",
-    )
-im.save(buf, format="PNG")
+invoice = Path(__file__).resolve().parents[1] / "backend/tests/backend/fixtures/january.png"
 url = "http://127.0.0.1:8022"
 with tempfile.TemporaryDirectory() as tmp, sync_playwright() as w:
     server = subprocess.Popen(
@@ -41,23 +21,19 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as w:
         assert server.poll() is None
         p.goto(url)
         p.get_by_role("button", name="Upload document").click()
-        p.locator("input[type=file]").set_input_files(
-            {"name": "report.png", "mimeType": "image/png", "buffer": buf.getvalue()}
-        )
+        p.get_by_label("Document file").set_input_files(invoice)
         p.locator("button[type=submit]").click()
         p.locator(".paper img").wait_for()
         p.get_by_text("OCR text", exact=True).click()
-        p.locator("article").get_by_text("telescope", exact=False).first.wait_for(
-            timeout=60000
-        )
-        assert "Observatory" in p.locator("dialog .title h2").inner_text()
+        expect(p.locator("article.ocr-page")).to_contain_text("Meter reading", timeout=60000)
+        expect(p.locator("dialog .title h2")).to_contain_text("Orchard", timeout=60000)
         with p.expect_download() as download:
             p.get_by_label("Download original").click()
-        assert download.value.path().read_bytes() == buf.getvalue()
+        assert download.value.path().read_bytes() == invoice.read_bytes()
         print("download matches")
         p.keyboard.press("Escape")
-        p.get_by_label("Search documents").fill("telescope")
-        p.locator("mark").first.wait_for()
+        p.get_by_label("Search documents").fill("meter")
+        expect(p.locator("mark").first).to_have_text("meter", ignore_case=True)
         assert p.get_by_label("Semantic search").count() == 0
         p.wait_for_function("""async () => {
           const {metrics} = await fetch('/api/v1/metrics').then(r => r.json())

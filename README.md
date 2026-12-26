@@ -666,40 +666,6 @@ Core uses BM25. If reranking fails or runs out of time, Core keeps the
 combined order and discards any partial scores. An unavailable database
 can return HTTP 503. Empty browsing and background jobs have separate limits.
 
-### Recover images from older MiniCPM imports
-
-New uploads and refreshes include PNGs automatically. To backfill older
-imports without repeating text recognition, generate a private plan on the
-Core host. Use `--attached` for records that already have coordinates and
-stable image IDs. Omit it for earlier imports without image references.
-For ambiguous section boundaries, use `--page-map` as described in the
-planner. The two optional recovery scripts declare their own dependencies.
-Run them with `uv` from the repository root.
-
-```sh
-umask 077
-uv run --script script/plan_ocr_images.py --attached > .eval/image-plan.jsonl
-```
-
-Run the SDK layout exporter from the repository root with the same
-originals and model versions. Use a fresh output
-directory and resume only with the same plan.
-
-```sh
-umask 077
-OCR_ASSETS_DIR="$PWD/models" OCR_UPRIGHT_DIR="$PWD/models/paddle_upright" \
-  uv run --script script/recover_ocr_images.py --png --output .eval/crops < .eval/image-plan.jsonl
-```
-
-Stop Core and run the
-Rust importer against the matching library. It checks ownership, text
-digest, geometry, order and PNGs per document and preserves existing IDs.
-Restart Core and remove the private working copies after validation.
-
-```sh
-backend/target/debug/loom import-images .eval/image-plan.jsonl .eval/crops .eval/raw_documents
-```
-
 ### Reprocess a document
 
 Choose **Reprocess** in the web reader or **More → Reprocess & Replace
@@ -826,34 +792,35 @@ the same synthetic corpus. The normal Rust suite does not require Xcode.
 
 ### Optional browser checks
 
-After building the frontend, run the reader and upload checks in Chrome.
-These intercept every request. They cover whole-window drops, early access,
-live OCR and indexing, sidebar edits, merge order, delete confirmations,
-retries and cache eviction.
+The browser tests use Chrome and Playwright. After building the frontend,
+run the reader and upload checks. They intercept every request and cover
+whole-window drops, early access, live OCR and indexing, sidebar edits,
+merge order, delete confirmations, retries and cache eviction.
 
 ```sh
-uv run --no-project --with playwright python -B tests/drop_upload.py
-uv run --no-project --with playwright python -B tests/upload_retry.py
-uv run --no-project --with playwright python -B tests/pdf_edits.py
-uv run --no-project --with playwright python -B tests/document_cache.py
-uv run --no-project --with playwright python -B tests/reprocess.py
-uv run --no-project --with playwright python -B tests/duplicates.py
+uv run --isolated --no-project --with playwright python -B tests/drop_upload.py
+uv run --isolated --no-project --with playwright python -B tests/upload_retry.py
+uv run --isolated --no-project --with playwright python -B tests/pdf_edits.py
+uv run --isolated --no-project --with playwright python -B tests/document_cache.py
+uv run --isolated --no-project --with playwright python -B tests/reprocess.py
+uv run --isolated --no-project --with playwright python -B tests/duplicates.py
 ```
+
+The smoke test starts a temporary Core library on port 8022 and uses the
+configured model providers. It uploads the synthetic January invoice and
+checks OCR, title generation, download integrity, search, metrics, deletion
+and public documentation isolation.
 
 ```sh
-uv run --no-project --with playwright --with pillow python tests/browser_smoke.py
+uv run --isolated --no-project --with playwright python -B tests/browser_smoke.py
 ```
-
-The browser check uses Chrome, configured model providers and an isolated temporary
-Core library on port 8022. It generates its own image and checks OCR, title,
-download integrity, search, metrics, deletion and public documentation isolation.
 
 The virtual window and Markdown checks load the built frontend from disk
 and intercept all requests. The metrics check loads the frontend from port
 8020 and intercepts API traffic with synthetic fixtures.
 
 ```sh
-uv run --no-project --with playwright python tests/virtual_window.py
-uv run --no-project --with playwright python tests/metrics_ui.py
-uv run --no-project --with playwright python tests/ocr_markdown.py
+uv run --isolated --no-project --with playwright python -B tests/virtual_window.py
+uv run --isolated --no-project --with playwright python -B tests/metrics_ui.py
+uv run --isolated --no-project --with playwright python -B tests/ocr_markdown.py
 ```
