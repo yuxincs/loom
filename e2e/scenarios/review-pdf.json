@@ -1,0 +1,25 @@
+{
+  "name": "Review and reprocess a PDF",
+  "steps": [
+    {
+      "input": {"action": "open", "document": "ledger"},
+      "output": {"document": "ledger", "title": "Greenhouse Supply Ledger"}
+    },
+    {
+      "input": {"action": "page", "number": 2},
+      "output": {"page": 2}
+    },
+    {
+      "input": {"action": "read"},
+      "output": {"textContains": "Rain gauge"}
+    },
+    {
+      "input": {"action": "reprocess"},
+      "output": {"document": "ledger", "title": "Greenhouse Supply Ledger"}
+    },
+    {
+      "input": {"action": "read"},
+      "output": {"textContains": "Rain gauge"}
+    }
+  ]
+}

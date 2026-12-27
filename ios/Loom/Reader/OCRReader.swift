@@ -27,6 +27,7 @@ struct OCRReader: View {
                         .padding(22)
                         .frame(maxWidth: .infinity)
                     }
+                    .accessibilityIdentifier("reader.ocr")
                 }
             } else {
                 ProgressView()

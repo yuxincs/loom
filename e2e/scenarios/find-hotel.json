@@ -1,0 +1,17 @@
+{
+  "name": "Find a hotel receipt by city",
+  "steps": [
+    {
+      "input": {"action": "search", "query": "Lisbon"},
+      "output": {"document": "hotel", "textContains": "Lisbon"}
+    },
+    {
+      "input": {"action": "open", "document": "hotel"},
+      "output": {"document": "hotel", "title": "Northwind Hotel Receipt"}
+    },
+    {
+      "input": {"action": "read"},
+      "output": {"textContains": "Guest room 204"}
+    }
+  ]
+}

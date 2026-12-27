@@ -1,0 +1,33 @@
+{
+  "name": "Import a scan and detect a repeat",
+  "steps": [
+    {
+      "input": {"action": "upload", "file": "scan.png", "title": "Library test copy"},
+      "output": {"document": "$created", "title": "Library test copy", "duplicate": false}
+    },
+    {
+      "input": {"action": "read"},
+      "output": {"textContains": "January service"}
+    },
+    {
+      "input": {"action": "inspectScan"},
+      "output": {"orientation": "portrait", "originalOrientation": "landscape"}
+    },
+    {
+      "input": {"action": "checkDuplicate"},
+      "output": {"document": "january"}
+    },
+    {
+      "input": {"action": "duplicates"},
+      "output": {"documents": ["january", "$created"], "count": 2}
+    },
+    {
+      "input": {"action": "upload", "file": "scan.png", "title": "This title must not replace the first"},
+      "output": {"document": "$created", "title": "Library test copy", "duplicate": true}
+    },
+    {
+      "input": {"action": "deleteCreated"},
+      "output": {"count": 5}
+    }
+  ]
+}

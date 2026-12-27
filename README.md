@@ -757,9 +757,11 @@ submit samples.
 Run `cargo e2e` from the repository root. The Rust harness starts the HTTP,
 web and iOS clients in parallel. Each gets a private temporary directory,
 backend, database, loopback ports and deterministic model fixtures. Tests
-within a client run serially. Setup uploads all five [synthetic
-documents](e2e/testdata/) over HTTP and waits for every document and chunk
-to finish indexing. No model downloads or running deployment are needed.
+within a client run serially. Each target starts with an empty library.
+The shared `upload-library` steps import five [synthetic documents](e2e/testdata/)
+through the HTTP client, Chrome or the iOS app. The harness checks the
+uploaded files, generated titles, OCR and indexing before continuing.
+No model downloads or running deployment are needed.
 
 The full suite requires the Rust and PDF tools listed under [Development](#development),
 Node, Chrome and [Xcode with the iOS simulator runtimes](ios/README.md#development).
@@ -778,20 +780,30 @@ cargo e2e
 | `cargo e2e --web` | React in headless Chrome, including the reader, cache, uploads, edit retries, metrics and public docs |
 | `cargo e2e --ios` | SwiftUI over authenticated HTTPS on fresh iPhone and iPad simulators in sequence |
 | `cargo e2e --http --web` | HTTP and browser tests in parallel without Xcode |
+| `cargo e2e --list` | Validate and list the shared scenarios without launching clients |
+| `cargo e2e --scenario upload-library` | Test only the five initial uploads on every target |
+| `cargo e2e --scenario find-hotel` | Upload the library and run the hotel search on every target. Repeat `--scenario` to select more |
+| `cargo e2e --scenarios-only` | Run all shared scenarios without the additional client checks |
 
-Each client follows the same [scenarios](e2e/scenarios.json) for search and
-collections, PDF review and reprocessing, duplicate uploads, and merging and
-editing a copy. Client-specific regressions live alongside the shared drivers
-under [e2e/](e2e/). The web runner builds the frontend and docs in its
-temporary library. It can run a subset with
-`E2E_WEB_GREP='editing\.spec' cargo e2e --web`.
+Add one JSON file per journey under [e2e/scenarios/](e2e/scenarios/).
+The filename without `.json` is the scenario ID. The [Rust runner](e2e/runner/mod.rs)
+calls the HTTP adapter directly and starts Playwright and XCUITest as
+child processes. Each adapter performs the same actions and reports what
+the user sees. Rust checks the expected outputs for every target.
+See [Writing Loom scenarios](e2e/README.md) for examples and the
+[adapter protocol](e2e/README.md#how-rust-invokes-the-adapters).
 
-The runner reports elapsed times through cleanup and fails if any selected
-client fails. Use `/usr/bin/time -p cargo e2e` to include compilation.
+The default run includes additional checks for protocol and platform behavior.
+The web runner builds the frontend and docs in its temporary library. The
+optional `E2E_WEB_GREP='editing\.spec' cargo e2e --web` filter narrows the
+additional browser checks and always includes the shared workflows. The
+report shows a row per scenario with results and timings for each target.
+Missing results and client failures fail the run. Total time includes cleanup.
+Use `/usr/bin/time -p cargo e2e` to include compilation.
 `cargo backend-test` remains an alias for the HTTP suite.
 
 Run `sh script/lint-rust.sh` for the production server and fixture build,
 and `npm --prefix e2e/web run typecheck` for the browser driver. For
 intentional HTTP golden changes, run `INSTA_UPDATE=always cargo e2e --http`,
-review [the snapshots](e2e/http/snapshots/), then rerun with updates disabled.
+review [the snapshots](e2e/http/regressions/snapshots/), then rerun with updates disabled.
 See [AGENTS.md](AGENTS.md) for the test policy.

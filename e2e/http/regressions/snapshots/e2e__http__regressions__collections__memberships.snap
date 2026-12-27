@@ -1,0 +1,58 @@
+---
+source: ../e2e/http/regressions/collections.rs
+expression: results
+---
+{
+  "collections": [
+    {
+      "count": 2,
+      "description": "electricity",
+      "id": 2,
+      "name": "Bills",
+      "pending": 0
+    },
+    {
+      "count": 1,
+      "description": null,
+      "id": 1,
+      "name": "Saved",
+      "pending": 0
+    },
+    {
+      "count": 1,
+      "description": "lodging",
+      "id": 3,
+      "name": "Travel",
+      "pending": 0
+    }
+  ],
+  "documents": [
+    {
+      "collections": [],
+      "title": "Greenhouse Supply Ledger"
+    },
+    {
+      "collections": [],
+      "title": "Juniper Bicycle Workshop"
+    },
+    {
+      "collections": [
+        3
+      ],
+      "title": "Northwind Hotel Receipt"
+    },
+    {
+      "collections": [
+        1,
+        2
+      ],
+      "title": "Orchard Power Invoice"
+    },
+    {
+      "collections": [
+        2
+      ],
+      "title": "Orchard Power March"
+    }
+  ]
+}

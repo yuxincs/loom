@@ -1,0 +1,33 @@
+{
+  "name": "Merge and edit a copy",
+  "steps": [
+    {
+      "input": {"action": "merge", "documents": ["hotel", "bicycle"]},
+      "output": {"document": "$created", "title": "Northwind Hotel Receipt"}
+    },
+    {
+      "input": {"action": "editPages", "order": [2,1]},
+      "output": {"document": "$created", "title": "Juniper Bicycle Workshop"}
+    },
+    {
+      "input": {"action": "editPages", "order": [1]},
+      "output": {"document": "$created", "title": "Juniper Bicycle Workshop"}
+    },
+    {
+      "input": {"action": "read"},
+      "output": {"textContains": "Serial VIOLET-71", "image": "stamp"}
+    },
+    {
+      "input": {"action": "relaunch"},
+      "output": {"count": 6}
+    },
+    {
+      "input": {"action": "open", "document": "$created"},
+      "output": {"document": "$created", "title": "Juniper Bicycle Workshop", "textContains": "Serial VIOLET-71", "image": "stamp"}
+    },
+    {
+      "input": {"action": "deleteCreated"},
+      "output": {"count": 5}
+    }
+  ]
+}

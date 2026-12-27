@@ -16,8 +16,12 @@
 ## End-to-end verification
 
 Keep all tests in `e2e/` behind the Rust harness. Do not add unit tests or
-separate test runners. Write backend code and HTTP tests in Rust. Use
-Playwright with TypeScript for web and XCUITest with Swift for iOS.
+separate test runners. Use Rust for the backend, the orchestrator in
+`e2e/runner/`, HTTP tests and simulator management. Keep user actions in
+`e2e/http/driver.rs`, `e2e/web/driver.ts` (Playwright) and
+`e2e/ios/Driver.swift` (XCUITest). The adapters take a business action
+and return observations from the real client. Keep UI queries, gestures
+and synchronization inside their platform adapters.
 Keep benchmark-only dependencies out of the server manifest. Keep
 `unsafe_code = "forbid"` under `[lints.rust]` in every first-party Cargo
 manifest and `#![forbid(unsafe_code)]` in standalone Rust programs.
@@ -28,14 +32,30 @@ manifest and `#![forbid(unsafe_code)]` in standalone Rust programs.
   and `--ios`, individually or together. Run `sh script/lint-rust.sh` for
   Rust and `npm --prefix e2e/web run typecheck` for TypeScript. For private
   benchmark changes also run `sh .eval/benchmarks/lint-rust.sh`.
-- Define shared user journeys once in `e2e/scenarios.json`. Implement actions
-  in the HTTP, web and iOS drivers. Exercise real UI controls for user actions.
-  Keep protocol, platform and failure cases in the relevant client directory.
-  Avoid fixed IDs, fixed ports and sleeps for synchronization.
-- Start the actual Rust backend on fresh loopback ports with deterministic
-  model fixtures. Upload all synthetic documents from `e2e/testdata/` via the
-  public API. Before running checks, wait until every document is ready and
-  every chunk is embedded. Fail on processing errors and timeouts.
+- Define each user journey once in `e2e/scenarios/<id>.json` using a name
+  and steps with `input` and expected `output`. Reuse the existing actions.
+  Adding a journey should only require adding its JSON file. Keep scenarios
+  independent of each other's order. Every shared journey runs on all
+  selected clients, without platform branches or skips.
+- Add new actions to `e2e/runner/plan.rs` and implement each in all three
+  adapters. Only the runner in `e2e/runner/scenarios.rs` compares expected
+  outputs. Never send the answer key to the UI adapters or use API data
+  in place of an observation from a UI. Avoid fixed IDs, fixed ports and
+  sleeps for synchronization.
+- Keep additional protocol and platform checks in `e2e/http/regressions/`,
+  `e2e/web/regressions/` and `e2e/ios/Regressions.swift`. Reuse adapter
+  helpers where possible.
+- Validate with `cargo e2e --list` and run a scenario across all clients with
+  `cargo e2e --scenario ID`. Use `--scenarios-only` for the shared suite.
+  See [the scenario guide](e2e/README.md) for actions and output fields.
+- Start each target with an empty library on fresh loopback ports using
+  the real Rust backend and deterministic model fixtures. Declare the
+  initial uploads once as `upload` steps in `e2e/scenarios/upload-library.json`
+  with `"setup": true`. Each target uploads the synthetic PDFs and images from
+  `e2e/testdata/` through its own client, even on a filtered run. Use IDs
+  from actual uploads. Verify original bytes, OCR, readiness and complete
+  chunk indexing before the next scenario. Fail on errors and timeouts.
+  Only isolated HTTP regressions may seed a separate library directly.
 - Never connect tests to a running deployment, tunnel, private machine,
   real document library or physical device. Use only disposable iPhone and
   iPad simulators. Keep private hostnames, accounts and paths out of Git.
@@ -49,7 +69,7 @@ manifest and `#![forbid(unsafe_code)]` in standalone Rust programs.
   logs in the client's temporary directory. Reap processes, delete created
   simulators and remove temporary directories on success, failure,
   interruption and failed setup.
-- Store stable HTTP expectations in `e2e/http/snapshots/` with `insta`.
+- Store stable HTTP expectations in `e2e/http/regressions/snapshots/` with `insta`.
   Preserve meaningful ordering and normalize only nondeterministic fields.
   Assert variable values explicitly. For intentional changes, run
   `INSTA_UPDATE=always cargo e2e --http`, review the diff, then run

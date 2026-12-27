@@ -1,0 +1,33 @@
+{
+  "name": "Find and file a receipt",
+  "steps": [
+    {
+      "input": {"action": "search", "query": "bicycle"},
+      "output": {"document": "bicycle", "textContains": "VIOLET-71"}
+    },
+    {
+      "input": {"action": "open", "document": "bicycle"},
+      "output": {"document": "bicycle", "title": "Juniper Bicycle Workshop"}
+    },
+    {
+      "input": {"action": "read"},
+      "output": {"textContains": "Serial VIOLET-71", "image": "stamp"}
+    },
+    {
+      "input": {"action": "collect", "name": "Repairs"},
+      "output": {"collection": "Repairs"}
+    },
+    {
+      "input": {"action": "relaunch"},
+      "output": {"count": 5}
+    },
+    {
+      "input": {"action": "checkCollection", "name": "Repairs"},
+      "output": {"documents": ["bicycle"], "count": 1}
+    },
+    {
+      "input": {"action": "deleteCollection", "name": "Repairs"},
+      "output": {"count": 5}
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+---
+source: ../e2e/http/regressions/library.rs
+expression: first
+---
+[
+  {
+    "first": "march",
+    "q": "March electricity"
+  },
+  {
+    "first": "bicycle",
+    "q": "bike brake adjustment"
+  },
+  {
+    "first": "hotel",
+    "q": "lodging Lisbon"
+  },
+  {
+    "first": "january",
+    "q": "Orchard Power Invoice"
+  },
+  {
+    "first": "ledger",
+    "q": "Rain gauge"
+  }
+]

@@ -1,0 +1,10 @@
+---
+source: ../e2e/http/regressions/library.rs
+expression: titles
+---
+[
+  "Report",
+  "Untitled",
+  "Untitled",
+  "Untitled"
+]

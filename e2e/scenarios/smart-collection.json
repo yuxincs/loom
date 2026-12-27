@@ -1,0 +1,21 @@
+{
+  "name": "Automatically file existing electricity bills",
+  "steps": [
+    {
+      "input": {"action": "createCollection", "name": "Bills", "description": "electricity"},
+      "output": {"collection": "Bills"}
+    },
+    {
+      "input": {"action": "relaunch"},
+      "output": {"count": 5}
+    },
+    {
+      "input": {"action": "checkCollection", "name": "Bills"},
+      "output": {"documents": ["january", "march"], "count": 2}
+    },
+    {
+      "input": {"action": "deleteCollection", "name": "Bills"},
+      "output": {"count": 5}
+    }
+  ]
+}

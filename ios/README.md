@@ -114,14 +114,22 @@ cargo e2e --ios
 
 The UI checks require the [backend test prerequisites](../README.md#development)
 and an installed iOS simulator runtime for iPhone 17 Pro and 11-inch iPad Air
-(M3). The Rust harness starts a disposable Core server and local model
-fixtures, uploads the [synthetic documents](../e2e/testdata/) and waits for
-indexing. The [XCTest adapter](../e2e/ios/LoomUITests.swift) runs each
-[shared scenario](../e2e/scenarios.json) through the app using the document
-IDs from that run. The harness creates fresh
-simulators serially, installs a temporary test CA in each, seeds a photo
-fixture and uses XCTest against Core over HTTPS. Simulator-only checks
-interrupt an upload, simulate login and deletion failures, then check the
-pending folder and star preferences across cold launches. The runner tears down the
-simulators and library on exit. The tests never use an existing library or
-physical device. Camera capture needs a supported physical device.
+(M3). Run `cargo e2e --ios --scenario find-hotel` for just the initial
+uploads and hotel search on both device sizes.
+
+The [Rust runner](../e2e/ios/mod.rs) creates one disposable simulator at a time
+with `xcrun simctl` and launches XCUITest with `xcodebuild`. Each gets a
+fresh HTTPS library, a temporary test CA, deterministic model fixtures and
+[synthetic documents](../e2e/testdata/) in Files and Photos. The driver
+removes each device and its test data on exit.
+
+The [Swift adapter](../e2e/ios/Driver.swift) receives one action at a time
+over a private loopback connection. For `upload` it opens Choose File, uses
+the system picker and reads the document ID and title from the app.
+The runner checks the [same expectations](../e2e/scenarios/) as HTTP and
+Chrome. See the [adapter protocol](../e2e/README.md#how-rust-invokes-the-adapters).
+
+The full iOS run also exercises [native regressions](../e2e/ios/Regressions.swift)
+such as interrupted uploads, login and deletion failures, and pending
+files and star preferences across cold launches. The tests never use an existing library or physical device.
+Camera capture needs a supported physical device.

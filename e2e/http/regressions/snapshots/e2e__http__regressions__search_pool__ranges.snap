@@ -1,0 +1,19 @@
+---
+source: ../e2e/http/regressions/search_pool.rs
+expression: ranges
+---
+{
+  "boundary": [
+    "Volume 01",
+    "Volume 51",
+    "Volume 52"
+  ],
+  "first": [
+    "Volume 50",
+    "Volume 49"
+  ],
+  "middle": [
+    "Volume 30",
+    "Volume 29"
+  ]
+}

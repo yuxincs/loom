@@ -1,0 +1,26 @@
+{
+  "name": "Upload and index the sample library",
+  "setup": true,
+  "steps": [
+    {
+      "input": {"action": "upload", "file": "january.png"},
+      "output": {"document": "january", "title": "Orchard Power Invoice", "duplicate": false}
+    },
+    {
+      "input": {"action": "upload", "file": "march.pdf", "title": "Orchard Power March"},
+      "output": {"document": "march", "title": "Orchard Power March", "duplicate": false}
+    },
+    {
+      "input": {"action": "upload", "file": "bicycle.pdf"},
+      "output": {"document": "bicycle", "title": "Juniper Bicycle Workshop", "duplicate": false}
+    },
+    {
+      "input": {"action": "upload", "file": "hotel.jpg"},
+      "output": {"document": "hotel", "title": "Northwind Hotel Receipt", "duplicate": false}
+    },
+    {
+      "input": {"action": "upload", "file": "ledger.pdf"},
+      "output": {"document": "ledger", "title": "Greenhouse Supply Ledger", "duplicate": false}
+    }
+  ]
+}

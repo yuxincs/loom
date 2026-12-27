@@ -1,0 +1,17 @@
+{
+  "name": "Find the original receipt after another upload",
+  "steps": [
+    {
+      "input": {"action": "upload", "file": "hotel.jpg", "title": "Receipt copy"},
+      "output": {"document": "hotel", "duplicate": true, "title": "Northwind Hotel Receipt"}
+    },
+    {
+      "input": {"action": "search", "query": "Lisbon"},
+      "output": {"document": "hotel"}
+    },
+    {
+      "input": {"action": "open", "document": "hotel"},
+      "output": {"textContains": "Guest room 204"}
+    }
+  ]
+}

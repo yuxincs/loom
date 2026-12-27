@@ -3,8 +3,10 @@ import { join } from 'node:path';
 import { origin, root } from './harness.js';
 
 export default defineConfig({
-  testDir: '.',
-  testMatch: '*.spec.ts',
+  projects: [
+    { name: 'shared', testMatch: 'driver.ts' },
+    { name: 'diagnostics', testDir: './regressions', testMatch: '*.spec.ts', dependencies: ['shared'] },
+  ],
   workers: 1,
   forbidOnly: true,
   reporter: 'list',
