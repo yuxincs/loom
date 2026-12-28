@@ -1,6 +1,6 @@
 ---
-source: ../e2e/http/regressions/library.rs
-expression: titles
+source: e2e/http/regressions/models.go
+expression: names
 ---
 [
   "Report",

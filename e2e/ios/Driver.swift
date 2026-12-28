@@ -7,7 +7,7 @@ private struct Fixtures: Decodable {
     let documents: [String: Int64]
 }
 
-/// Rust sends one action at a time and owns all shared expectations.
+/// Go sends one action at a time and owns all shared expectations.
 private struct Input: Decodable {
     enum Action: String, Decodable {
         case start, relaunch, search, open, read, collect, createCollection, checkCollection, deleteCollection
@@ -43,7 +43,7 @@ private final class LocalDriver: NSObject, URLSessionTaskDelegate {
         guard let address = environment["LOOM_DRIVER_URL"],
               address.wholeMatch(of: /http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}\/[A-Za-z0-9_-]+\/(?:iphone|ipad)/) != nil,
               let endpoint = URL(string: address), let port = endpoint.port, port <= 65535 else {
-            throw DriverError("Use the loopback test driver from cargo e2e --ios")
+            throw DriverError("Use the loopback test driver from go run ./e2e --ios")
         }
         self.endpoint = endpoint
     }
@@ -59,7 +59,7 @@ private final class LocalDriver: NSObject, URLSessionTaskDelegate {
         config.httpShouldSetCookies = false
         config.urlCredentialStorage = nil
         config.urlCache = nil
-        // Rust may still be checking indexing and storage before the next action.
+        // Go may still be checking indexing and storage before the next action.
         config.timeoutIntervalForRequest = 60
         config.timeoutIntervalForResource = 65
         return URLSession(configuration: config, delegate: self, delegateQueue: nil)
@@ -86,7 +86,7 @@ private final class LocalDriver: NSObject, URLSessionTaskDelegate {
     }
 }
 
-/// Run with cargo e2e --ios. Only the Rust harness provisions the library,
+/// Run with go run ./e2e --ios. Only the Go harness provisions the library,
 /// certificate, login and disposable simulators.
 @MainActor final class LoomUITests: XCTestCase {
     let app = XCUIApplication()
@@ -118,7 +118,7 @@ private final class LocalDriver: NSObject, URLSessionTaskDelegate {
         continueAfterFailure = false
         let environment = ProcessInfo.processInfo.environment
         if !shared {
-            let input = try XCTUnwrap(environment["LOOM_TEST_PLAN"], "Use cargo e2e --ios")
+            let input = try XCTUnwrap(environment["LOOM_TEST_PLAN"], "Use go run ./e2e --ios")
             let fixtures = try JSONDecoder().decode(Fixtures.self, from: Data(input.utf8))
             try setDocuments(fixtures.documents)
             XCTAssertFalse(documents.isEmpty)
@@ -186,20 +186,7 @@ private final class LocalDriver: NSObject, URLSessionTaskDelegate {
             if !first { relaunch() }
             return ["count": try countDocuments()]
         case .search:
-            closeReaderIfNeeded()
-            let field = app.searchFields.firstMatch
-            wait(field)
-            field.tap()
-            let clear = field.buttons["Clear text"]
-            if clear.exists { clear.tap() }
-            field.typeText(try XCTUnwrap(input.query, currentStep))
-            // During debounce the app removes this summary until results arrive.
-            wait(app.descendants(matching: .any)["library.count"])
-            let first = results.firstMatch
-            wait(first)
-            let hit = try first.snapshot()
-            capture("Search")
-            return ["document": try number(hit.identifier, prefix: "document."), "text": hit.label]
+            return try search(XCTUnwrap(input.query, currentStep))
         case .open:
             closeReaderIfNeeded()
             open(try XCTUnwrap(input.document, currentStep))
@@ -330,6 +317,50 @@ private final class LocalDriver: NSObject, URLSessionTaskDelegate {
         return ["documents": ids, "count": count]
     }
 
+    private func search(_ query: String) throws -> Observation {
+        closeReaderIfNeeded()
+        let field = app.searchFields.firstMatch
+        wait(field)
+        let clear = field.buttons["Clear text"]
+        if clear.exists && clear.isHittable {
+            clear.tap()
+            // Restoring the unfiltered grid can dismiss the keyboard on
+            // iPad. Let the library finish loading before focusing again.
+            wait(librarySummary)
+        }
+        field.tap()
+        field.typeText(query)
+        // A long, horizontally scrolled query can hide the clear button.
+        // Select the whole field, independent of cursor position.
+        if field.value as? String != query {
+            field.tap()
+            field.typeKey("a", modifierFlags: .command)
+            field.typeText(query)
+        }
+        guard field.value as? String == query else {
+            throw DriverError("\(currentStep) Search field did not accept \(query)")
+        }
+
+        // The library only shows a summary or an empty state when its loaded
+        // filter matches the current field. Neither is present during debounce.
+        let outcome = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier == 'library.count' OR label BEGINSWITH[c] 'No Results'"
+        )).firstMatch
+        wait(outcome)
+        let summary = try outcome.snapshot()
+        capture("Search")
+        guard summary.identifier == "library.count" else {
+            return ["document": NSNull(), "text": "", "hits": [Int64]()]
+        }
+        let count = try XCTUnwrap(Int(summary.label.filter(\.isNumber)), currentStep)
+        let limit = min(2, count)
+        guard limit > 0 else { throw DriverError("\(currentStep) Invalid result count") }
+        wait(results.element(boundBy: limit - 1))
+        let rows = try (0..<limit).map { try results.element(boundBy: $0).snapshot() }
+        let hits = try rows.map { try number($0.identifier, prefix: "document.") }
+        return ["document": hits[0], "text": rows[0].label, "hits": hits]
+    }
+
     private struct CurrentDocument {
         let id: Int64
         let title: String
@@ -451,15 +482,19 @@ private final class LocalDriver: NSObject, URLSessionTaskDelegate {
         }
         wait(app.buttons["reader.share"], seconds: 20)
         let reused = app.descendants(matching: .any)["reader.alreadyInLoom"].exists
-        let progress = app.descendants(matching: .any)["reader.processing"]
-        guard progress.waitForNonExistence(timeout: 30), !app.buttons["reader.retryReprocess"].exists else {
-            throw DriverError("\(currentStep) Processing failed or timed out for \(file)")
-        }
+        try waitForProcessing(file)
         let doc = try currentDocument()
         if file == "scan.png" && !reused { try rememberCopy(doc, imported: true) }
         var result = doc.observation
         result["duplicate"] = reused
         return result
+    }
+
+    private func waitForProcessing(_ source: String) throws {
+        let progress = app.descendants(matching: .any)["reader.processing"]
+        guard progress.waitForNonExistence(timeout: 30), !app.buttons["reader.retryReprocess"].exists else {
+            throw DriverError("\(currentStep) Processing failed or timed out for \(source)")
+        }
     }
 
     /// Files can remember the last folder or reopen on Recents. Its iPad
@@ -481,22 +516,34 @@ private final class LocalDriver: NSObject, URLSessionTaskDelegate {
             }
             return nil
         }
+        func labels(in root: any XCUIElementSnapshot) -> [String] {
+            var labels: [String] = []
+            func collect(_ node: any XCUIElementSnapshot) {
+                let label = node.label
+                if root.frame.intersects(node.frame), !label.isEmpty, label.count <= 68, !label.contains("/") {
+                    labels.append(label)
+                }
+                node.children.forEach(collect)
+            }
+            collect(root)
+            return labels
+        }
 
         var enteredDevice = false
+        var previousPage: [String]?
+        var towardEnd = true
         var navigation: [String] = []
         let local = ProcessInfo.processInfo.environment["LOOM_TARGET"] == "ipad" ? "On My iPad" : "On My iPhone"
         let deadline = Date.now.addingTimeInterval(25)
         while Date.now < deadline {
             // File extensions may be hidden. A cell may also announce its
             // kind and size after the name.
-            let file = matching(name).firstMatch
-            let item = file.exists ? file : matching(stem).firstMatch
-            if item.exists {
+            if let item = visible(name, stem) {
                 // The system sheet exposes items during its slide-in animation.
                 // Wait for a stable, hittable element and let XCTest resolve the tap.
                 let frame = item.frame
                 guard item.isHittable, item.frame == frame else { continue }
-                navigation.append(item.label)
+                navigation.append("\(item.label) at \(frame)")
                 item.tap()
                 let preview = all["import.title"]
                 if preview.waitForExistence(timeout: 3) { return }
@@ -505,30 +552,49 @@ private final class LocalDriver: NSObject, URLSessionTaskDelegate {
                     if preview.waitForExistence(timeout: 8) { return }
                     break
                 }
-                continue
-            }
-            if !enteredDevice, let device = visible(local) {
-                navigation.append("device")
-                device.tap()
+                // Files marks a partly covered cell as hittable, but its
+                // toolbar can intercept the tap. Bring that row toward the
+                // middle before retrying instead of tapping the same spot.
+                if preview.exists { return }
+                towardEnd = frame.midY > app.frame.midY
+                previousPage = nil
                 enteredDevice = true
-            } else if !enteredDevice, let browse = visible("Browse", "Show Sidebar", "Sidebar", "Locations") {
-                navigation.append(browse.label)
-                browse.tap()
             }
-            _ = matching(stem).firstMatch.waitForExistence(timeout: 1)
+            if !enteredDevice {
+                if app.navigationBars[local].exists || app.navigationBars.staticTexts[local].exists {
+                    enteredDevice = true
+                } else {
+                    if let device = visible(local) {
+                        navigation.append("device")
+                        device.tap()
+                        enteredDevice = true
+                    } else if let browse = visible("Browse", "Show Sidebar", "Sidebar", "Locations") {
+                        navigation.append(browse.label)
+                        browse.tap()
+                    }
+                    _ = matching(stem).firstMatch.waitForExistence(timeout: 1)
+                    continue
+                }
+            }
+
+            // Files lazily creates cells and can restore any scroll position.
+            // Scan overlapping screens, reversing at the edge. Use the rightmost
+            // content pane on iPad so the gesture doesn't move its sidebar.
+            let pane = app.collectionViews.allElementsBoundByIndex
+                .filter(\.isHittable).max { $0.frame.midX < $1.frame.midX } ?? app
+            let page = labels(in: try pane.snapshot())
+            if page == previousPage { towardEnd.toggle() }
+            previousPage = page
+            navigation.append(towardEnd ? "down" : "up")
+            let top = pane.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.28))
+            let bottom = pane.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.72))
+            let start = towardEnd ? bottom : top
+            start.press(forDuration: 0.02, thenDragTo: towardEnd ? top : bottom,
+                        withVelocity: 850, thenHoldForDuration: 0.12)
         }
         capture("Files picker")
-        var labels = [String]()
-        func collect(_ node: any XCUIElementSnapshot) {
-            guard labels.count < 45 else { return }
-            let label = node.label
-            if !label.isEmpty, label.count <= 68, !label.contains("/"), !labels.contains(label) {
-                labels.append(label)
-            }
-            node.children.forEach(collect)
-        }
-        if let snapshot = try? app.snapshot() { collect(snapshot) }
-        throw DriverError("\(currentStep) Files could not select \(name). Navigation \(navigation.prefix(8)). Visible items \(labels)")
+        let items = (try? labels(in: app.snapshot())) ?? []
+        throw DriverError("\(currentStep) Files could not select \(name). Navigation \(navigation.prefix(8)). Visible items \(items.prefix(45))")
     }
 
     func uploadPhoto(title name: String) {
@@ -641,7 +707,13 @@ private final class LocalDriver: NSObject, URLSessionTaskDelegate {
             tap("merge.up.\(id(source))")
         }
         try mergeKeepingSources()
-        wait(app.buttons["reader.share"])
+        // The source reader can still expose its toolbar behind the sheet.
+        // Cancel stays present during the merge, unlike the submit button.
+        guard app.buttons["merge.cancel"].waitForNonExistence(timeout: 20) else {
+            throw DriverError("\(currentStep) Merge sheet did not close")
+        }
+        wait(app.buttons["reader.share"], seconds: 20)
+        try waitForProcessing("merged document")
     }
 
     func deleteCopy(_ id: Int64) throws {

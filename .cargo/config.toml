@@ -1,3 +1,0 @@
-[alias]
-backend-test = "test --locked --manifest-path backend/Cargo.toml --target-dir backend/target/fixtures --no-default-features --features test-fixtures --test e2e"
-e2e = "backend-test -- --all"

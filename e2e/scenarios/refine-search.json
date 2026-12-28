@@ -1,0 +1,17 @@
+{
+  "name": "Find both power bills and narrow the search to each meter reading",
+  "steps": [
+    {
+      "input": {"action": "search", "query": "AC-105"},
+      "output": {"hits": ["january", "march"]}
+    },
+    {
+      "input": {"action": "search", "query": "Which Orchard Power bill shows a meter reading of 203 kWh for March?"},
+      "output": {"document": "march", "textContains": "203 kWh"}
+    },
+    {
+      "input": {"action": "search", "query": "January service 118 kWh"},
+      "output": {"document": "january", "textContains": "118 kWh"}
+    }
+  ]
+}

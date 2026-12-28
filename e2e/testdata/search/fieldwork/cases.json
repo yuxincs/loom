@@ -1,0 +1,421 @@
+[
+  {
+    "id": "shared-boundary",
+    "query": "field handbook shared landmark rule heron on the white arch",
+    "difficulty": "medium",
+    "answers": [
+      {
+        "document": "ftidebook",
+        "page": 3,
+        "quote": "A heron on the white arch therefore counts at Glass Pool."
+      }
+    ],
+    "distractors": [
+      "fglasseast"
+    ]
+  },
+  {
+    "id": "sample-id",
+    "query": "How do I number two pieces mounted separately from one Bent Reed sample while keeping a link to the original entry?",
+    "difficulty": "hard",
+    "answers": [
+      {
+        "document": "ftidebook",
+        "page": 4,
+        "quote": "Two pieces mounted from the same sample take the suffixes A and B after the final digit."
+      }
+    ],
+    "distractors": []
+  },
+  {
+    "id": "camera-example",
+    "query": "In the volunteer handbook example of a slow clock how did the reviewer correct the time for frame 419?",
+    "difficulty": "hard",
+    "answers": [
+      {
+        "document": "ftidebook",
+        "page": 8,
+        "quote": "The reviewer added ninety seconds in the comparison column."
+      }
+    ],
+    "distractors": [
+      "fcamera"
+    ]
+  },
+  {
+    "id": "missing-insert",
+    "query": "What do the borrowing instructions say about filing a folder in its normal place with the yellow slip projecting above the top edge?",
+    "difficulty": "hard",
+    "answers": [
+      {
+        "document": "ftidebook",
+        "page": 10,
+        "quote": "leave the slip projecting above the top edge until the last plate returns."
+      }
+    ],
+    "distractors": [
+      "fmapreturn",
+      "fmaploan"
+    ]
+  },
+  {
+    "id": "folded-totals",
+    "query": "What does a blue pencil star beside a June total mean on the peach accordion sheets with a seahorse watermark?",
+    "difficulty": "hard",
+    "answers": [
+      {
+        "document": "ftidebook",
+        "page": 14,
+        "quote": "A blue pencil star beside a June total means the clerk carried a late card into July."
+      }
+    ],
+    "distractors": []
+  },
+  {
+    "id": "mount-id",
+    "query": "KR-BR-260403-017B",
+    "difficulty": "easy",
+    "answers": [
+      {
+        "document": "ftidebook",
+        "page": 11,
+        "quote": "One had a shallow crescent near its hinge. The other carried a paper tag marked KR-BR-260403-017B."
+      }
+    ],
+    "distractors": []
+  },
+  {
+    "id": "last-drawer",
+    "query": "NIGHTJAR29",
+    "difficulty": "easy",
+    "answers": [
+      {
+        "document": "fplates",
+        "page": 8,
+        "quote": "Its inscription reads NIGHTJAR29."
+      }
+    ],
+    "distractors": []
+  },
+  {
+    "id": "butterfly-insert",
+    "query": "Which souvenir postcard had a butterfly panel on a loose insert?",
+    "difficulty": "medium",
+    "answers": [
+      {
+        "document": "fplates",
+        "page": 7,
+        "quote": "KR108 | Butterfly panel | 18 x 19 | Loose insert"
+      }
+    ],
+    "distractors": []
+  },
+  {
+    "id": "instrument-dates",
+    "query": "Why does the barograph trace in the weather instruments drawer cover only six days and when was the scroll taken out?",
+    "difficulty": "hard",
+    "answers": [
+      {
+        "document": "fplates",
+        "page": 4,
+        "quote": "The scroll was removed early so the chart could be shown at the club dinner."
+      }
+    ],
+    "distractors": []
+  },
+  {
+    "id": "reflected-sign",
+    "query": "market mirror photo backwards shop sign",
+    "difficulty": "medium",
+    "answers": [
+      {
+        "document": "fplates",
+        "page": 3,
+        "quote": "Print 045 contains a reversed shop sign because the scene was photographed in a mirror."
+      }
+    ],
+    "distractors": []
+  },
+  {
+    "id": "locker-word",
+    "query": "SANDMOTH",
+    "difficulty": "easy",
+    "answers": [
+      {
+        "document": "fstation",
+        "page": 1,
+        "quote": "Shift token SANDMOTH"
+      }
+    ],
+    "distractors": []
+  },
+  {
+    "id": "locker-detail",
+    "query": "amber lanyard west porch locker number",
+    "difficulty": "medium",
+    "answers": [
+      {
+        "document": "fstation",
+        "page": 1,
+        "quote": "Locker 08\nWest porch\nAmber lanyard"
+      }
+    ],
+    "distractors": []
+  },
+  {
+    "id": "count-proof",
+    "query": "PLOVER66",
+    "difficulty": "easy",
+    "answers": [
+      {
+        "document": "fglasseast",
+        "page": 2,
+        "quote": "Frame PLOVER66 shows two wooden pegs at the edge of the bar."
+      }
+    ],
+    "distractors": [
+      "fribbon"
+    ]
+  },
+  {
+    "id": "morning-rail",
+    "query": "Find the morning watch on 18 August where a water rail was heard only and mist hid the far channel.",
+    "difficulty": "hard",
+    "answers": [
+      {
+        "document": "fglasseast",
+        "page": 1,
+        "quote": "06:32 | Water rail | 1 | Heard only"
+      }
+    ],
+    "distractors": [
+      "fribbon"
+    ]
+  },
+  {
+    "id": "evening-reel",
+    "query": "TURNSTONE8",
+    "difficulty": "easy",
+    "answers": [
+      {
+        "document": "fribbon",
+        "page": 2,
+        "quote": "ties it to reel TURNSTONE8."
+      }
+    ],
+    "distractors": [
+      "fglasseast"
+    ]
+  },
+  {
+    "id": "evening-rail",
+    "query": "Where is the evening report about a water rail that crossed exposed mud from left to right and vanished under the grass?",
+    "difficulty": "hard",
+    "answers": [
+      {
+        "document": "fribbon",
+        "page": 2,
+        "quote": "It crossed an exposed ribbon of mud from left to right"
+      }
+    ],
+    "distractors": [
+      "fglasseast"
+    ]
+  },
+  {
+    "id": "paired-watches",
+    "query": "Both Kestrel Reach watch sheets on 18 August 2026 with water rail records",
+    "difficulty": "medium",
+    "answers": [
+      {
+        "document": "fglasseast",
+        "page": 1,
+        "quote": "Watch GP-0818-AM opened at 06:10 on 18 August 2026"
+      },
+      {
+        "document": "fribbon",
+        "page": 1,
+        "quote": "Watch RF-0818-PM opened at 16:10 on 18 August 2026"
+      }
+    ],
+    "distractors": [
+      "fcamera",
+      "ftidebook"
+    ]
+  },
+  {
+    "id": "repair-tag",
+    "query": "MAINSHEET9",
+    "difficulty": "easy",
+    "answers": [
+      {
+        "document": "fcamera",
+        "page": 1,
+        "quote": "Collection note MAINSHEET9"
+      }
+    ],
+    "distractors": []
+  },
+  {
+    "id": "fast-clock",
+    "query": "I remember an example where the clock was slow. Find the workshop note for the repaired KITE7 camera running 37 seconds fast after the display ribbon was replaced.",
+    "difficulty": "hard",
+    "answers": [
+      {
+        "document": "fcamera",
+        "page": 1,
+        "quote": "The repaired camera runs 37 seconds fast."
+      }
+    ],
+    "distractors": [
+      "ftidebook"
+    ]
+  },
+  {
+    "id": "budget",
+    "query": "access budget 18 raised shoreline tiles 1332",
+    "difficulty": "medium",
+    "answers": [
+      {
+        "document": "fminutes",
+        "page": 2,
+        "quote": "Raised shoreline tiles | 18 | 74 | 1332"
+      }
+    ],
+    "distractors": []
+  },
+  {
+    "id": "sketch-hour",
+    "query": "Why was the extra Saturday tour voted down to keep a quiet hour for sketching?",
+    "difficulty": "medium",
+    "answers": [
+      {
+        "document": "fminutes",
+        "page": 1,
+        "quote": "Members wanted to protect a quiet hour for sketching before opening the doors again."
+      }
+    ],
+    "distractors": []
+  },
+  {
+    "id": "cabinet-correction",
+    "query": "In the winter programme minutes correcting the July record, when was the donated cabinet fitted with its fifth shelf?",
+    "difficulty": "hard",
+    "answers": [
+      {
+        "document": "fminutes",
+        "page": 3,
+        "quote": "The fifth was fitted by the workshop in August."
+      }
+    ],
+    "distractors": []
+  },
+  {
+    "id": "tour-booking",
+    "query": "LUZ482",
+    "difficulty": "easy",
+    "answers": [
+      {
+        "document": "flinterna",
+        "page": 2,
+        "quote": "Booking LUZ482"
+      }
+    ],
+    "distractors": []
+  },
+  {
+    "id": "spanish",
+    "query": "reserva del grupo luciernaga ficha de cobre caja verde",
+    "difficulty": "medium",
+    "answers": [
+      {
+        "document": "flinterna",
+        "page": 1,
+        "quote": "Deje la ficha en la caja verde junto al mapa de relieve."
+      }
+    ],
+    "distractors": []
+  },
+  {
+    "id": "plate-condition",
+    "query": "former ferry path M13 condition on issue",
+    "difficulty": "medium",
+    "answers": [
+      {
+        "document": "fmaploan",
+        "page": 1,
+        "quote": "M13 | Former ferry path | Creased lower edge"
+      }
+    ],
+    "distractors": [
+      "fmapreturn"
+    ]
+  },
+  {
+    "id": "atlas-repair",
+    "query": "I need the original archive loan docket with the triangular repair in plum cloth beside the spine and all three plates listed",
+    "difficulty": "hard",
+    "answers": [
+      {
+        "document": "fmaploan",
+        "page": 1,
+        "quote": "The folio has a triangular repair in plum cloth beside the spine."
+      }
+    ],
+    "distractors": [
+      "fmapreturn",
+      "ftidebook"
+    ]
+  },
+  {
+    "id": "late-plate",
+    "query": "Oyster sheds violet extension card July",
+    "difficulty": "medium",
+    "answers": [
+      {
+        "document": "fmapreturn",
+        "page": 1,
+        "quote": "The Oyster sheds plate will stay on display until 3 July."
+      }
+    ],
+    "distractors": [
+      "fmaploan"
+    ]
+  },
+  {
+    "id": "plate-typo",
+    "query": "Which reciept confirms that the linen folder came back in its charcoal wrapper but M12 was still in the display cradle?",
+    "difficulty": "hard",
+    "answers": [
+      {
+        "document": "fmapreturn",
+        "page": 1,
+        "quote": "Plate M12 remained in the display cradle."
+      }
+    ],
+    "distractors": [
+      "fmaploan",
+      "ftidebook"
+    ]
+  },
+  {
+    "id": "loan-and-return",
+    "query": "LARCH620",
+    "difficulty": "easy",
+    "answers": [
+      {
+        "document": "fmaploan",
+        "page": 1,
+        "quote": "Issued 16 June 2026"
+      },
+      {
+        "document": "fmapreturn",
+        "page": 1,
+        "quote": "Received 27 June 2026"
+      }
+    ],
+    "distractors": [
+      "ftidebook"
+    ]
+  }
+]

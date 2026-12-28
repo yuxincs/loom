@@ -1,7 +1,7 @@
 # Writing Loom scenarios
 
 Add one JSON file to [scenarios/](scenarios/) for each user journey. The
-[Rust runner](runner/scenarios.rs) sends each `input` to the selected
+[Go runner](runner/scenarios.go) sends each `input` to the selected
 clients and compares their observations with the same `output`. A journey
 using existing actions needs no new code or registration.
 
@@ -36,7 +36,7 @@ For an example that starts with an upload, see
 same receipt with a different title, checks that Loom kept the original,
 then searches for it and verifies its OCR.
 
-The [plan loader](runner/plan.rs) validates **every** file before starting any
+The [plan loader](runner/plan.go) validates **every** file before starting any
 client, even on a focused run. Exactly one file declares `"setup": true`.
 Setup runs first. The remaining files run in order by ID.
 
@@ -65,18 +65,28 @@ repository root.
 
 | Command | What runs |
 | --- | --- |
-| `cargo e2e --list` | Validate and list the scenarios without starting any clients |
-| `cargo e2e --scenario upload-library` | Just the upload steps on all clients |
-| `cargo e2e --scenario find-hotel` | Upload setup followed by the hotel scenario on all clients |
-| `cargo e2e --scenario find-hotel --scenario file-receipt --http --web` | Two scenarios on HTTP and Chrome |
-| `cargo e2e --scenarios-only` | Every shared scenario on all clients |
-| `cargo e2e` | All shared scenarios and the additional platform and protocol checks |
+| `go run ./e2e --list` | Validate and list the scenarios without starting any clients |
+| `go run ./e2e --scenario upload-library` | Just the upload steps on all clients |
+| `go run ./e2e --scenario find-hotel` | Upload setup followed by the hotel scenario on all clients |
+| `go run ./e2e --scenario find-hotel --scenario file-receipt --http --web` | Two scenarios on HTTP and Chrome |
+| `go run ./e2e --scenarios-only` | Every shared scenario on all clients |
+| `go run ./e2e` | All shared scenarios and the additional platform and protocol checks |
+| `go run ./e2e --search-corpus --list` | Validate the separate search corpus and list its groups |
+| `go run ./e2e --search-corpus --http` | Upload every search document and run all labeled queries via HTTP |
+| `go run ./e2e --search-corpus --scenario fieldwork` | Upload the entire search corpus and run the fieldwork queries on all clients |
+| `go run ./e2e --strict-ranking --http` | Require ideal final results for all labeled queries via HTTP |
 
 Use `--http`, `--web` and `--ios` in any combination. The iOS driver runs on
 both device sizes. The report has one row per selected scenario and a column
 for each target. A mismatch identifies the target, scenario, step and action.
 Missing results fail the run. There are no per-client overrides or skips in
 the scenario file.
+
+The [search corpus](testdata/search/README.md) turns pairs of synthetic
+originals and reference OCR into upload steps. Each group's `cases.json`
+supplies queries, relevant document IDs and page citations. The same drivers
+run these actions. The runner checks candidate retrieval and displayed order
+separately and reports where the fixture reranker missed a labeled answer.
 
 ## Action reference
 
@@ -87,10 +97,15 @@ except for the following fields.
 - `image` checks for an image with that accessible label in the OCR.
 - `documents` checks exact membership in any order. An extra, missing or
   repeated document fails the check.
+- `hits` in a shared scenario checks the first one or two results. For
+  example, `"hits": ["january", "march"]` requires those two documents
+  to lead in either order. Lower results are ignored. See
+  [refine-search.json](scenarios/refine-search.json) for a search by
+  account number followed by two searches for individual bills.
 
 | Action | Input fields besides `action` | Available outputs |
 | --- | --- | --- |
-| `search` | `query` | `document`, `textContains` for the first hit |
+| `search` | `query` | `document`, `textContains` for the first hit, `hits` for the leading IDs |
 | `open` | `document` | `document`, `title`, `textContains`, `image` |
 | `page` | `number` | `page` |
 | `read` | — | `textContains`, `image` |
@@ -108,7 +123,7 @@ except for the following fields.
 | `editPages` | `order` listing the pages to keep in their new order | `document`, `title` |
 | `deleteCreated` | — | `count` in the library |
 
-Use the [corpus](fixtures/corpus.rs) names `january`, `march`, `bicycle`, `hotel` and
+Use the [corpus](fixtures/corpus.go) names `january`, `march`, `bicycle`, `hotel` and
 `ledger`. The runner maps them to the IDs returned by that client's uploads.
 For `upload`, use a filename including its extension. Repeating an upload
 of a corpus file must resolve to that same ID. The extra `scan.png` is a
@@ -124,32 +139,39 @@ Edit only a temporary copy, delete it with `deleteCreated` before creating
 another, and remove any temporary collections with `deleteCollection`.
 The runner checks that the corpus has been restored after every scenario.
 
-## How Rust invokes the adapters
+## How Go invokes the adapters
 
-[The launcher](runner/mod.rs) validates one selection and passes it to
-the Rust workers on stdin. HTTP, web and iOS run concurrently in separate
-temporary directories, each with its own database, loopback ports and
-[deterministic model responses](fixtures/models.rs). Steps within a target
-are serial. iPhone and iPad run in sequence with separate libraries.
+[The launcher](main.go) validates one selection, builds the backend once
+with the `loomfixtures` build tag and passes the selected suite to each Go
+worker on standard input. `--list` stops after validation.
+
+HTTP, web and iOS run concurrently in separate temporary directories.
+Each worker starts its own backend and [local model fixtures](fixtures/models.go)
+on fresh loopback ports. It runs one step at a time. iPhone and iPad run in
+sequence with separate libraries. A supervisor reaps each worker’s processes,
+removes its disposable simulator if needed and deletes its temporary library
+on completion, failure or interruption. A [build helper](build.go) owns
+the shared backend executable. It removes its temporary directory when
+the launcher exits, even if the launcher was forcibly terminated.
 
 | Adapter | Invocation | What `search` observes |
 | --- | --- | --- |
-| [HTTP](http/driver.rs) | Rust calls `Session::perform` directly. | First hit ID and snippet from the public API |
-| [Web](web/driver.ts) | [Rust](web/mod.rs) runs `npm test` in `e2e/web/`, which launches Playwright in Chrome. | First rendered card's ID and snippet |
-| [iOS](ios/Driver.swift) | [Rust](ios/mod.rs) provisions a [disposable simulator](ios/simulator.rs) with `xcrun simctl` and starts `testSharedScenarios` with `xcodebuild test`. | First result's accessibility ID and label |
+| [HTTP](http/driver.go) | Go calls `Session.Perform` directly. | Leading two IDs and first snippet from the public API |
+| [Web](web/driver.ts) | [Go](web/web.go) runs `npm test` in `e2e/web/`, which launches Playwright in Chrome. | Leading two card IDs and first snippet |
+| [iOS](ios/Driver.swift) | [Go](ios/ios.go) provisions a [disposable simulator](ios/simulator.go) with `xcrun simctl` and starts `testSharedScenarios` with `xcodebuild test`. | Leading two accessibility IDs and first label |
 
-[The private adapter connection](runner/driver.rs) lasts for one UI target.
+[The private adapter connection](runner/driver.go) lasts for one UI target.
 It is separate from the backend API. Each worker binds a fresh loopback port
 and gives its test process a random URL in `LOOM_DRIVER_URL`. Xcode forwards
 it with the `TEST_RUNNER_` prefix removed.
 
 1. The adapter posts `{"seq":0,"result":{}}` when ready.
-2. Rust responds with one action. A `start` action opens the library for
+2. Go responds with one action. A `start` action opens the library for
    each journey and supplies the fixture IDs observed so far.
 3. The adapter performs the action and posts the matching sequence number
-   and observed values. Rust checks them before replying with the next
-   action. Expected outputs stay in Rust.
-4. Rust replies `{"done":true}` after all selected journeys pass. An
+   and observed values. Go checks them before replying with the next
+   action. Expected outputs stay in Go.
+4. Go replies `{"done":true}` after all selected journeys pass. An
    out-of-order response, timeout, early exit or missing result fails the run.
 
 For example, one response to a ready adapter might be
@@ -161,19 +183,34 @@ For example, one response to a ready adapter might be
 The next request carries the observed hit. Its numeric ID is local to that run.
 
 ```json
-{"seq":2,"result":{"document":14,"text":"Northwind Hotel, Lisbon"}}
+{"seq":2,"result":{"document":14,"hits":[14,9],"text":"Northwind Hotel, Lisbon"}}
+```
+
+## Review HTTP snapshots
+
+The [snapshot helper](http/regressions/shared.go) compares stable JSON
+responses with the [checked-in expectations](http/regressions/snapshots/).
+Array order matters. Variable fields such as elapsed time have separate
+checks. The Go runner retains the `INSTA_UPDATE=always` switch for
+compatibility. After an intentional change, update the snapshots, inspect
+the diff and rerun with updates disabled.
+
+```sh
+INSTA_UPDATE=always go run ./e2e --http
+git diff -- e2e/http/regressions/snapshots
+INSTA_UPDATE=no go run ./e2e --http
 ```
 
 ## Extend coverage
 
 For a new shared action, add the input and supported outputs to
-[plan.rs](runner/plan.rs), implement the action in all three adapters and
+[plan.go](runner/plan.go), implement the action in all three adapters and
 update the [web input types](web/harness.ts). Keep output comparisons in
-[scenarios.rs](runner/scenarios.rs). Keep UI controls, navigation, waits
+[scenarios.go](runner/scenarios.go). Keep UI controls, navigation, waits
 and HTTP requests inside their adapters.
 
 Use additional checks for behavior unique to one platform or protocol,
-such as [restart recovery](http/regressions/recovery.rs),
+such as [restart recovery](http/regressions/recovery.go),
 [PDF range caching](web/regressions/cache.spec.ts) and
 [device login](ios/Regressions.swift). Browser regressions import `test` from
 [fixtures.ts](web/regressions/fixtures.ts) to check page errors and search
@@ -181,7 +218,7 @@ requests. Its `library` fixture supports extra uploads and processing delays.
 
 Use fictional files in [testdata/](testdata/) and pair each with a
 same-stem Markdown transcript. Register layout, page and image data in
-[corpus.rs](fixtures/corpus.rs) and add an upload step in
+[corpus.go](fixtures/corpus.go) and add an upload step in
 [upload-library.json](scenarios/upload-library.json). Review each new
 binary and update the allowlist in [.gitignore](../.gitignore) and the
 pinned SHA-256 in [the privacy check](../script/check-privacy.mjs).

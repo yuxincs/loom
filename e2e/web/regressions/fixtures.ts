@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { checkedIds, root } from '../harness.js';
 
 // Playwright discovers diagnostics before the shared driver uploads anything.
-// Rust publishes the complete set of protected IDs after setup succeeds.
+// Go publishes the complete set of protected IDs after setup succeeds.
 export const plan = {
   get documents(): Record<string, number> {
     return checkedIds(JSON.parse(readFileSync(join(root, 'plan.json'), 'utf8')).documents);

@@ -141,7 +141,7 @@ async function inspectScan(page: Page) {
   return { orientation, originalOrientation };
 }
 
-// The Rust runner supplies one action at a time and evaluates the observations.
+// The Go runner supplies one action at a time and evaluates the observations.
 // Only the current library's protected IDs and any newly created copy persist.
 function createWebDriver(page: Page) {
   const viewer = reader(page);
@@ -187,10 +187,10 @@ function createWebDriver(page: Page) {
         }
         await search.fill(input.query);
         await expect(heading).toContainText('Search results');
-        const first = page.locator('.item').first();
-        const text = await first.locator('.document p').innerText();
-        const document = Number(await first.getAttribute('data-id'));
-        return { document, text };
+        const items = page.locator('.item');
+        const text = await items.first().locator('.document p').innerText();
+        const hits = await items.evaluateAll(rows => rows.slice(0, 2).map(row => Number(row.getAttribute('data-id'))));
+        return { document: hits[0], text, hits };
       }
       case 'open':
         await closeReader();

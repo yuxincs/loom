@@ -11,7 +11,7 @@ team in Signing & Capabilities and use a bundle identifier you control.
 1. Enable [Core’s HTTPS listener](../README.md#device-access) with a
    certificate trusted by the device and valid for the server hostname.
 2. On the Core host, create one token per device in the correct library.
-   For example, run `backend/target/release/loom device create "My iPad"`
+   For example, run `backend/bin/loom device create "My iPad"`
    with the same `LOOM_DATA` as the server.
 3. Enter the server origin, such as `https://loom.example.com:8443`, and the
    `token` value printed by the command. The app adds `/api/v1` automatically.
@@ -109,15 +109,15 @@ from the repository root with Xcode selected.
 ```sh
 xcodebuild -project ios/Loom.xcodeproj -scheme Loom -configuration Release \
   -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
-cargo e2e --ios
+go run ./e2e --ios
 ```
 
 The UI checks require the [backend test prerequisites](../README.md#development)
 and an installed iOS simulator runtime for iPhone 17 Pro and 11-inch iPad Air
-(M3). Run `cargo e2e --ios --scenario find-hotel` for just the initial
+(M3). Run `go run ./e2e --ios --scenario find-hotel` for just the initial
 uploads and hotel search on both device sizes.
 
-The [Rust runner](../e2e/ios/mod.rs) creates one disposable simulator at a time
+The [Go runner](../e2e/ios/ios.go) creates one disposable simulator at a time
 with `xcrun simctl` and launches XCUITest with `xcodebuild`. Each gets a
 fresh HTTPS library, a temporary test CA, deterministic model fixtures and
 [synthetic documents](../e2e/testdata/) in Files and Photos. The driver
@@ -127,7 +127,7 @@ The [Swift adapter](../e2e/ios/Driver.swift) receives one action at a time
 over a private loopback connection. For `upload` it opens Choose File, uses
 the system picker and reads the document ID and title from the app.
 The runner checks the [same expectations](../e2e/scenarios/) as HTTP and
-Chrome. See the [adapter protocol](../e2e/README.md#how-rust-invokes-the-adapters).
+Chrome. See the [adapter protocol](../e2e/README.md#how-go-invokes-the-adapters).
 
 The full iOS run also exercises [native regressions](../e2e/ios/Regressions.swift)
 such as interrupted uploads, login and deletion failures, and pending

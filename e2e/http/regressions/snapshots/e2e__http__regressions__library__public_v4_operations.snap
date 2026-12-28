@@ -1,5 +1,5 @@
 ---
-source: ../e2e/http/regressions/library.rs
+source: e2e/http/regressions/routes.go
 expression: operations
 ---
 {

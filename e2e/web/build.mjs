@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { resolve, join } from 'node:path';
 
 const root = process.env.LOOM_TEST_ROOT;
-if (!root || !existsSync(join(root, '.test-only'))) throw Error('Run cargo e2e --web');
+if (!root || !existsSync(join(root, '.test-only'))) throw Error('Run go run ./e2e --web');
 const repo = resolve(import.meta.dirname, '../..');
 const library = join(root, 'library');
 for (const [project, sources] of [

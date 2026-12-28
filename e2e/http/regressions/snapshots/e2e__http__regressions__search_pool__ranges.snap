@@ -1,5 +1,5 @@
 ---
-source: ../e2e/http/regressions/search_pool.rs
+source: e2e/http/regressions/search_pool.go
 expression: ranges
 ---
 {

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { Locator } from '@playwright/test';
-import { expect, test } from './fixtures.js';
+import { expect, plan, test } from './fixtures.js';
 import { pdf } from './pdf.js';
 import { uploadPdf } from './reader.js';
 import { button, card, dialog, expectImage, expectProcessed, reader, readerId } from '../ui.js';
@@ -118,6 +118,9 @@ test('Page edits keep PDF and OCR together across undo, cancellation, a failed s
     return documents.some((d: { id: number; processing_stage?: string }) => d.id === id && !d.processing_stage);
   });
   await page.getByLabel('Search documents').fill('bicycle');
+  // The loading state also hides the edited card. Releasing both embeddings
+  // there can put it back in the results before the offscreen status poll.
+  await expect(card(page, plan.documents.bicycle).locator('mark').first()).toHaveText(/bicycle/i);
   await expect(card(page, id)).toHaveCount(0);
   resume();
   await settled;

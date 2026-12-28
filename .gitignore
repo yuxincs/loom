@@ -15,6 +15,9 @@ uv
 *.log.*
 logs/
 /backend/target/
+/backend/bin/
+/loom
+/e2e.test
 
 # Local benchmarks and reports, including their former locations
 .eval*/
@@ -171,4 +174,28 @@ id_ed25519*
 !/e2e/testdata/january.png
 !/e2e/testdata/ledger.pdf
 !/e2e/testdata/march.pdf
+!/e2e/testdata/search/fieldwork/fcamera.jpg
+!/e2e/testdata/search/fieldwork/fglasseast.pdf
+!/e2e/testdata/search/fieldwork/flinterna.pdf
+!/e2e/testdata/search/fieldwork/fmaploan.jpg
+!/e2e/testdata/search/fieldwork/fmapreturn.png
+!/e2e/testdata/search/fieldwork/fminutes.pdf
+!/e2e/testdata/search/fieldwork/fplates.pdf
+!/e2e/testdata/search/fieldwork/fribbon.pdf
+!/e2e/testdata/search/fieldwork/fstation.png
+!/e2e/testdata/search/fieldwork/ftidebook.pdf
+!/e2e/testdata/search/household/hbidtank.pdf
+!/e2e/testdata/search/household/hpaidtank.pdf
+!/e2e/testdata/search/household/hraincare.pdf
+!/e2e/testdata/search/household/htinbird.jpg
+!/e2e/testdata/search/household/hwater04.pdf
+!/e2e/testdata/search/household/hwater05.pdf
+!/e2e/testdata/search/household/hwater06.pdf
+!/e2e/testdata/search/journeys/jcanal.png
+!/e2e/testdata/search/journeys/jexpenses.pdf
+!/e2e/testdata/search/journeys/jhirecar.pdf
+!/e2e/testdata/search/journeys/jinnbill.pdf
+!/e2e/testdata/search/journeys/joutbound.pdf
+!/e2e/testdata/search/journeys/jrebate.jpg
+!/e2e/testdata/search/journeys/jretimed.png
 !/ios/Loom/Assets.xcassets/AppIcon.appiconset/AppIcon.png

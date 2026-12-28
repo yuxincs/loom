@@ -1,0 +1,205 @@
+//go:build !loomfixtures
+
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"sync"
+
+	ort "github.com/microsoft/onnxruntime/go/onnxruntime"
+)
+
+func validateFixtures(string) error { return nil }
+
+// Warm CPU sessions are shared across ingestion and bulk refresh. Serialize
+// preparation to bound memory and CPU usage, but overlap it with remote OCR.
+type ocrEngine struct {
+	once                sync.Once
+	gate                chan struct{}
+	orientation, layout *ort.Session
+}
+
+func (e *ocrEngine) close() {
+	if e.orientation != nil {
+		e.orientation.Close()
+	}
+	if e.layout != nil {
+		e.layout.Close()
+	}
+	if ort.IsInitialized() {
+		ort.Shutdown()
+	}
+}
+
+func loadSession(path string, threads int) (*ort.Session, error) {
+	opts, err := ort.NewSessionOptions()
+	if err != nil {
+		return nil, err
+	}
+	defer opts.Close()
+	if err = opts.SetIntraOpNumThreads(threads); err != nil {
+		return nil, err
+	}
+	if err = opts.SetInterOpNumThreads(1); err != nil {
+		return nil, err
+	}
+	if err = opts.AddConfigEntry("session.intra_op.allow_spinning", "0"); err != nil {
+		return nil, err
+	}
+	// The exported Paddle graphs contain unused initializers. Request
+	// error-level logging to avoid hundreds of warnings at first load.
+	if err = opts.AddConfigEntry("session.log_severity_level", "3"); err != nil {
+		return nil, err
+	}
+	return ort.NewSession(path, opts)
+}
+
+// Keep setup retryable. The backend can start before the models are
+// installed, and pending jobs can recover without a process restart.
+func (e *ocrEngine) load() error {
+	if e.layout != nil {
+		return nil
+	}
+	root := env("LOOM_MODELS", "models")
+	library, err := runtimePath(root)
+	if err != nil {
+		return fmt.Errorf("ONNX Runtime (run sh backend/fetch-runtime.sh): %w", err)
+	}
+	ort.SetSharedLibraryPath(library)
+	if err = ort.Init(); err != nil {
+		return err
+	}
+	if err = ort.DisableTelemetry(); err != nil {
+		return err
+	}
+	orientation, err := modelPath(root, "orientation.onnx")
+	if err != nil {
+		return err
+	}
+	layout, err := modelPath(root, "layout-v4.onnx")
+	if err != nil {
+		return err
+	}
+	first, err := loadSession(orientation, 2)
+	if err != nil {
+		return err
+	}
+	second, err := loadSession(layout, 3)
+	if err != nil {
+		first.Close()
+		return err
+	}
+	e.orientation, e.layout = first, second
+	return nil
+}
+
+func (e *ocrEngine) extract(ctx context.Context, c *provider, data []byte, pages int, out *extraction) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	queue := make(chan ocrPage, 1)
+	finished := make(chan error, 1)
+	go func() {
+		finished <- e.produce(ctx, data, out.pdf, pages, queue)
+		close(queue)
+	}()
+	var err error
+	for page := range queue {
+		if err = page.appendTo(ctx, c, out); err != nil {
+			cancel()
+			break
+		}
+	}
+	// Join the producer on cancellation, and never publish partial text
+	// after a late PPM read or model error.
+	preparation := <-finished
+	if err != nil {
+		return err
+	}
+	return preparation
+}
+
+func (e *ocrEngine) produce(ctx context.Context, data []byte, pdf bool, pages int, queue chan<- ocrPage) error {
+	e.once.Do(func() { e.gate = make(chan struct{}, 1) })
+	select {
+	case e.gate <- struct{}{}:
+		defer func() { <-e.gate }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if err := e.load(); err != nil {
+		return err
+	}
+	return readScan(ctx, data, pdf, pages, func(n int, pixels *image.RGBA) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		clockwise, confidence, err := classifyOrientation(ctx, e.orientation, pixels)
+		if err != nil {
+			return fmt.Errorf("orientation classification: %w", err)
+		}
+		pixels = rotateScan(pixels, clockwise, 0)
+		deskew := estimateDeskew(pixels)
+		pixels = rotateScan(pixels, 0, deskew)
+		regions, err := detectLayout(ctx, e.layout, pixels)
+		if err != nil {
+			return fmt.Errorf("layout detection: %w", err)
+		}
+		page := ocrPage{number: n, pixels: pixels, regions: regions}
+		if clockwise != 0 || deskew != 0 {
+			page.correction = &pageCorrection{n, clockwise, confidence, deskew}
+		}
+		select {
+		case queue <- page:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	})
+}
+
+type modelInput struct {
+	name   string
+	shape  []int64
+	values []float32
+}
+
+// The official Go binding uses context cancellation to terminate ONNX runs.
+// Keep each input pinned only for the duration of Run. Output views remain
+// valid until the caller has decoded them and closes the returned tensors.
+func predictScan(ctx context.Context, session *ort.Session, inputs ...modelInput) ([]*ort.Tensor, error) {
+	tensors := make(map[string]*ort.Tensor, len(inputs))
+	for _, arg := range inputs {
+		input, err := ort.CreateTensor(arg.shape, arg.values)
+		if err != nil {
+			return nil, err
+		}
+		defer input.Close()
+		tensors[arg.name] = input
+	}
+	output, err := session.Run(ctx, tensors, nil)
+	if err != nil {
+		return nil, err
+	}
+	fields := session.Outputs()
+	values := make([]*ort.Tensor, len(fields))
+	for i, field := range fields {
+		v := output[field.Name]
+		if v == nil {
+			for _, t := range output {
+				t.Close()
+			}
+			return nil, errors.New("missing ONNX output")
+		}
+		values[i] = v
+	}
+	return values, nil
+}
+
+func closeTensors(outputs []*ort.Tensor) {
+	for _, tensor := range outputs {
+		tensor.Close()
+	}
+}

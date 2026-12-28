@@ -1,6 +1,6 @@
 ---
-source: ../e2e/http/regressions/library.rs
-expression: "rows.iter().find(|r| r[\"name\"] == \"search\").unwrap()"
+source: e2e/http/regressions/search.go
+expression: metric(report, "search")
 ---
 {
   "count": 5,

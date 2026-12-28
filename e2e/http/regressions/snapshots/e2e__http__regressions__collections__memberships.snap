@@ -1,5 +1,5 @@
 ---
-source: ../e2e/http/regressions/collections.rs
+source: e2e/http/regressions/collections.go
 expression: results
 ---
 {

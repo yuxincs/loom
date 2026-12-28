@@ -5,22 +5,23 @@ Run commands from the repository root.
 
 | Component | Location | Responsibility |
 | --- | --- | --- |
-| [backend](backend/README.md) | 127.0.0.1:8020 | One Rust process for documents, SQLite, OCR orchestration, search, background jobs, frontend and public docs |
+| [backend](backend/README.md) | 127.0.0.1:8020 | One Go process for documents, SQLite, OCR orchestration, search, background jobs, frontend and public docs |
 | Model providers | Configurable per task | Region recognition, optional title generation, embeddings and reranking |
 | [api](api/) | Local build | OpenAPI contracts for clients and model providers, generated JavaScript and Swift clients, public Swagger UI |
 | frontend | Local build | React library, reader, PDF editing, merging, search and upload |
 | [iOS](ios/README.md) | iPhone and iPad | Native SwiftUI library, PDF reader and editor, merging, scanner and uploads |
 
 The browser listener stays on loopback. Loom can also serve an
-[authenticated HTTPS API for devices](#device-access). Only the Rust
+[authenticated HTTPS API for devices](#device-access). Only the Go
 backend connects to model providers. See the [provider setup and
 compatibility guide](backend/README.md) for what each service receives.
 
 ## Development
 
-Install Rust, Node with npm, Poppler (`pdfinfo`, `pdftocairo` and `pdftoppm`)
-and MuPDF (`mutool`). On macOS use `brew install poppler mupdf-tools`.
-Loom renders PDF pages with Hayro and assembles large PDF sections with MuPDF.
+Install Go 1.26 or later, a C compiler for the ONNX Runtime bindings, Node
+with npm, Poppler (`pdfinfo`, `pdftocairo` and `pdftoppm`) and MuPDF
+(`mutool`). On macOS use the Xcode command line tools and
+`brew install go poppler mupdf-tools`. Run all commands from the repository root.
 
 ```sh
 npm ci --prefix api
@@ -28,9 +29,19 @@ npm run build --prefix api
 npm run check:private --prefix api
 npm ci --prefix frontend
 npm run build --prefix frontend
-cargo build --locked --manifest-path backend/Cargo.toml
+go build -o backend/bin/loom ./backend
 sh backend/fetch-models.sh
+sh backend/fetch-runtime.sh
 ```
+
+For development, `go run ./backend` starts the same server. The Go module
+includes SQLite with FTS5. No database extension is required. Native scan
+processing loads a [pinned ONNX Runtime library](backend/runtime.lock) at
+first use. The isolated E2E build needs neither weights nor ONNX Runtime.
+
+For a smaller release binary, run
+`go build -trimpath -ldflags="-s -w" -o backend/bin/loom ./backend`.
+Install the runtime library and the two scan models separately on the host.
 
 The public build reads [api/core.json](api/core.json) and updates
 `api/generated/core.js`, `ios/Loom/Networking/Core.generated.swift` and
@@ -71,7 +82,7 @@ Update Core and clients together for [JSON search](#search). The
 [public documentation](http://127.0.0.1:8020/docs/) lists the versioned operations.
 
 Configure an [external model provider](backend/README.md#provider-configuration).
-The Rust backend calls the provider directly. The default base URL is
+The Go backend calls the provider directly. The default base URL is
 `http://127.0.0.1:8080/v1`. Providers that implement the earlier document
 protocol can use the [migration settings](backend/README.md#migrating-an-existing-installation).
 
@@ -82,7 +93,7 @@ replaces those overrides in SQLite and takes effect without restarting Loom.
 
 ```sh
 umask 077
-backend/target/debug/loom
+backend/bin/loom
 ```
 
 For initial import into a fresh data directory, prefix the command with
@@ -119,16 +130,24 @@ umask 077
 LOOM_EMBEDDING_URL=http://127.0.0.1:8081/v1 \
 LOOM_RERANK_URL=http://127.0.0.1:8082/v1 \
 LOOM_RERANK_SCORE=logit \
-backend/target/debug/loom
+backend/bin/loom
 ```
 
 ### Database upgrades
 
-At startup, [Core](backend/src/main.rs) runs the
-[document and chunk migration](backend/src/chunks.rs) before starting
+To switch an existing library from the Rust server to Go, build the new
+binary and [install the scan runtime](backend/README.md#scan-processing)
+first. Stop the old server and any refresh commands, then back up the
+entire library. Start `backend/bin/loom` with the same `LOOM_DATA` path,
+provider configuration and model IDs. Leave `LOOM_IMPORT` unset. The
+Go server reads the existing database, resumes pending work and reuses
+compatible vectors. Switching binaries alone does not trigger OCR.
+
+At startup, [Core](backend/main.go) runs the
+[document and chunk migration](backend/database.go) before starting
 workers. It reads SQLite's `PRAGMA user_version`, upgrades older libraries
 and commits the version and schema changes in the same transaction.
-Version **6** builds the [document-level FTS5 index](backend/src/ranking/fts.sql)
+Version **6** builds the [document-level FTS5 index](backend/schema/ranking/fts.sql)
 from existing rows. Triggers update the index in the same transaction as a
 document insert, edit or deletion. The migration preserves existing vectors.
 A newer version stops startup.
@@ -138,8 +157,8 @@ from 4B queues a resumable vector rebuild. Existing text remains searchable
 with BM25 throughout. To keep a 4B index, [retain the original model, identity
 and dimensions](backend/README.md#reusing-an-existing-index-with-another-provider).
 
-Other tables, including [OCR jobs](backend/src/refresh.rs) and
-[upload receipts](backend/src/upload.rs), have separate startup checks
+Other tables, including [OCR jobs](backend/refresh.go) and
+[upload receipts](backend/upload.go), have separate startup checks
 for missing tables or columns. For a rollback, restore a consistent backup
 of the library directory. Changing `user_version` by hand cannot undo an
 upgrade or restore removed fields.
@@ -246,7 +265,7 @@ umask 077
 LOOM_HTTPS_BIND=192.0.2.10:8443 \
 LOOM_TLS_CERT=/path/to/fullchain.pem \
 LOOM_TLS_KEY=/path/to/private-key.pem \
-  backend/target/release/loom
+  backend/bin/loom
 ```
 
 Set all three variables together. A missing setting or an unreadable key
@@ -258,9 +277,9 @@ Use the Core CLI on the server with the same `LOOM_DATA` as the initialized
 library. These commands work while Core is running.
 
 ```sh
-backend/target/release/loom device create "My phone"
-backend/target/release/loom device list
-backend/target/release/loom device revoke 1
+backend/bin/loom device create "My phone"
+backend/bin/loom device list
+backend/bin/loom device revoke 1
 ```
 
 Creation prints a JSON object with `id`, `name` and a random `token` once.
@@ -621,9 +640,8 @@ The web and mobile search field uses two signals.
   have weights 8, 1, 5 and 5. Any matching word can retrieve a document.
   A single identifier such as `AC-105` matches adjacent tokens. Search terms
   are literal, so punctuation and FTS operators cannot change the query syntax.
-- **Qwen3-Embedding-0.6B** produces a 1,024-dimensional query vector. A safe
-  Rust SQLite function computes exact cosine similarity against compatible
-  chunks. Each document contributes its best passage.
+- **Qwen3-Embedding-0.6B** produces a 1,024-dimensional query vector. Go computes
+  exact cosine similarity over compatible chunks read from SQLite. Each document contributes its best passage.
 
 For each query, Core scales the observed scores for each signal separately
 to 0–1 within the filtered set. A missing score contributes zero. If all
@@ -658,7 +676,7 @@ newest, oldest and title sorts bypass reranking.
 
 The API returns BM25 results for text queries unless the body includes `"semantic": true`.
 Bundled SQLite includes FTS5. A nonempty search has a two-second target.
-The [backend budget](backend/src/ranking/budget.rs) leaves 400 ms for the
+The [backend budget](backend/server.go) leaves 400 ms for the
 client's typing delay, transfer and rendering. The remaining 1,600 ms cover
 device authentication, query embedding, retrieval and all reranker requests.
 If embedding fails or reaches 1,300 ms from the start of the request,
@@ -689,7 +707,7 @@ Use the same `LOOM_DATA` and model provider configuration as the running
 backend. Start a bulk refresh from the repository root.
 
 ```sh
-backend/target/debug/loom refresh --start
+backend/bin/loom refresh --start
 ```
 
 The command reads originals in place and processes PDF sections of up to
@@ -707,7 +725,7 @@ only contiguous valid sections of the same source. Staging the full document rem
 checkpoints atomically.
 Deleting the owning document removes the checkpoints too.
 
-After an interruption run `backend/target/debug/loom refresh --resume`.
+After an interruption run `backend/bin/loom refresh --resume`.
 Use `refresh --retry` to requeue failures. For automatic recovery set
 `LOOM_RESUME_REFRESH=1` on the server. Existing `LOOM_REFRESH_PORT` settings
 continue to select the legacy loopback endpoint for bulk recovery.
@@ -754,7 +772,8 @@ submit samples.
 
 ## Verification
 
-Run `cargo e2e` from the repository root. The Rust harness starts the HTTP,
+Run `go run ./e2e` from the repository root. The Go harness builds an isolated
+backend with the `loomfixtures` build tag, then starts the HTTP,
 web and iOS clients in parallel. Each gets a private temporary directory,
 backend, database, loopback ports and deterministic model fixtures. Tests
 within a client run serially. Each target starts with an empty library.
@@ -763,7 +782,7 @@ through the HTTP client, Chrome or the iOS app. The harness checks the
 uploaded files, generated titles, OCR and indexing before continuing.
 No model downloads or running deployment are needed.
 
-The full suite requires the Rust and PDF tools listed under [Development](#development),
+The full suite requires the Go and PDF tools listed under [Development](#development),
 Node, Chrome and [Xcode with the iOS simulator runtimes](ios/README.md#development).
 Install the web dependencies once or when their lockfiles change.
 
@@ -771,39 +790,45 @@ Install the web dependencies once or when their lockfiles change.
 npm ci --prefix api
 npm ci --prefix frontend
 npm ci --prefix e2e/web
-cargo e2e
+go run ./e2e
 ```
 
 | Command | Coverage |
 | --- | --- |
-| `cargo e2e --http` | Public HTTP API, legacy compatibility, storage invariants, provider failures and crash recovery |
-| `cargo e2e --web` | React in headless Chrome, including the reader, cache, uploads, edit retries, metrics and public docs |
-| `cargo e2e --ios` | SwiftUI over authenticated HTTPS on fresh iPhone and iPad simulators in sequence |
-| `cargo e2e --http --web` | HTTP and browser tests in parallel without Xcode |
-| `cargo e2e --list` | Validate and list the shared scenarios without launching clients |
-| `cargo e2e --scenario upload-library` | Test only the five initial uploads on every target |
-| `cargo e2e --scenario find-hotel` | Upload the library and run the hotel search on every target. Repeat `--scenario` to select more |
-| `cargo e2e --scenarios-only` | Run all shared scenarios without the additional client checks |
+| `go run ./e2e --http` | Public HTTP API, legacy compatibility, storage invariants, provider failures and crash recovery |
+| `go run ./e2e --web` | React in headless Chrome, including the reader, cache, uploads, edit retries, metrics and public docs |
+| `go run ./e2e --ios` | SwiftUI over authenticated HTTPS on fresh iPhone and iPad simulators in sequence |
+| `go run ./e2e --http --web` | HTTP and browser tests in parallel without Xcode |
+| `go run ./e2e --list` | Validate and list the shared scenarios without launching clients |
+| `go run ./e2e --scenario upload-library` | Test only the five initial uploads on every target |
+| `go run ./e2e --scenario find-hotel` | Upload the library and run the hotel search on every target. Repeat `--scenario` to select more |
+| `go run ./e2e --scenarios-only` | Run all shared scenarios without the additional client checks |
+| `go run ./e2e --search-corpus --http` | Upload 24 synthetic documents and run 72 labeled searches via HTTP |
+| `go run ./e2e --search-corpus` | Run the same document and query set on HTTP, Chrome, iPhone and iPad |
+
+The [search corpus](e2e/testdata/search/README.md) pairs each document with
+page-level OCR and each answer with a supporting quote. The runner checks
+retrieval and client ordering separately and reports final ranking misses.
+Use `--strict-ranking` to make every final ranking miss fail the run.
 
 Add one JSON file per journey under [e2e/scenarios/](e2e/scenarios/).
-The filename without `.json` is the scenario ID. The [Rust runner](e2e/runner/mod.rs)
+The filename without `.json` is the scenario ID. The [Go runner](e2e/main.go)
 calls the HTTP adapter directly and starts Playwright and XCUITest as
 child processes. Each adapter performs the same actions and reports what
-the user sees. Rust checks the expected outputs for every target.
+the user sees. Go checks the expected outputs for every target.
 See [Writing Loom scenarios](e2e/README.md) for examples and the
-[adapter protocol](e2e/README.md#how-rust-invokes-the-adapters).
+[adapter protocol](e2e/README.md#how-go-invokes-the-adapters).
 
 The default run includes additional checks for protocol and platform behavior.
 The web runner builds the frontend and docs in its temporary library. The
-optional `E2E_WEB_GREP='editing\.spec' cargo e2e --web` filter narrows the
+optional `E2E_WEB_GREP='editing\.spec' go run ./e2e --web` filter narrows the
 additional browser checks and always includes the shared workflows. The
 report shows a row per scenario with results and timings for each target.
 Missing results and client failures fail the run. Total time includes cleanup.
-Use `/usr/bin/time -p cargo e2e` to include compilation.
-`cargo backend-test` remains an alias for the HTTP suite.
+Use `/usr/bin/time -p go run ./e2e` to include compilation.
 
-Run `sh script/lint-rust.sh` for the production server and fixture build,
+Run `sh script/lint-go.sh` for the production server and fixture build,
 and `npm --prefix e2e/web run typecheck` for the browser driver. For
-intentional HTTP golden changes, run `INSTA_UPDATE=always cargo e2e --http`,
+intentional HTTP golden changes, run `INSTA_UPDATE=always go run ./e2e --http`,
 review [the snapshots](e2e/http/regressions/snapshots/), then rerun with updates disabled.
 See [AGENTS.md](AGENTS.md) for the test policy.

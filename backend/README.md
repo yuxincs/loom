@@ -1,7 +1,7 @@
 # Loom backend
 
 Run the [development setup](../README.md#development) from the repository root.
-One Rust process owns the library, SQLite, page processing, search, jobs and HTTP
+One Go process owns the library, SQLite, page processing, search, jobs and HTTP
 listeners. The model servers are independent. Loom starts no model daemon.
 
 ## Two contracts
@@ -39,13 +39,13 @@ server allowlists public docs assets. Neither listener provides a model API.
 
 Run `npm --prefix api run build` for public docs and clients,
 `npm --prefix api run check:private` for the private specification and examples,
-and `cargo e2e --http` for HTTP behavior with disposable local fixtures.
+and `go run ./e2e --http` for HTTP behavior with disposable local fixtures.
 The checks exercise old requests, mixed providers, credential isolation, crash
 recovery, embedding migration and exclusion of stale private docs.
 
 ## Provider configuration
 
-Set environment variables before starting `backend/target/debug/loom`.
+Set environment variables before starting `backend/bin/loom`.
 `LOOM_INFERENCE_URL` defaults to `http://127.0.0.1:8080/v1`. Supply the full
 API base including any reverse-proxy prefix and `/v1`. A trailing slash is
 optional. Loom appends the relative paths below. Each provider needs to
@@ -63,7 +63,7 @@ receive an entire rasterized page when layout detection finds no regions.
 The optional title server receives up to 12,000 UTF-8 bytes of trimmed OCR.
 Loom keeps up to 4,096 bytes intact. Between that and 12,000 bytes, it only
 filters documents with recurring blocks. For longer documents the
-[passage selector](src/metadata/passages.rs) always scans the full transcript.
+[passage selector](metadata_passages.go) always scans the full transcript.
 It prioritizes headings, issuer and subject cues and labeled dates, discounts
 recurring boilerplate, and marks gaps between source-ordered passages with
 `[…]`. This runs locally before indexing without extra model calls. The
@@ -195,7 +195,7 @@ LOOM_EMBEDDING_MODEL=qwen3-embedding:4b \
 LOOM_EMBEDDING_DIMENSIONS=2560 \
 LOOM_RERANK_URL=http://127.0.0.1:8082/v1 \
 LOOM_RERANK_SCORE=logit \
-backend/target/debug/loom
+backend/bin/loom
 ```
 
 For the three llama.cpp servers above, use the defaults for OCR and local
@@ -205,7 +205,7 @@ titles and set the search endpoints and score scale.
 LOOM_EMBEDDING_URL=http://127.0.0.1:8081/v1 \
 LOOM_RERANK_URL=http://127.0.0.1:8082/v1 \
 LOOM_RERANK_SCORE=logit \
-backend/target/debug/loom
+backend/bin/loom
 ```
 
 Relevance search sends the first 50 documents or all available matches in
@@ -217,7 +217,7 @@ entire pool once, then returns the requested range. On any incomplete
 result it keeps the original retrieval order. Smart collection matching
 continues to send up to ten longer passages per request.
 
-For a nonempty query, the [server budget](src/ranking/budget.rs) starts
+For a nonempty query, the [server budget](server.go) starts
 before device authentication. Query embedding can use the first 1,300 ms.
 Loom falls back to BM25 when that time expires. Database retrieval and
 reranking must finish within 1,600 ms of the same start. If the database
@@ -250,7 +250,7 @@ Keep `LOOM_AI_URL` at the old server root **without** `/v1`. Leave
 `LOOM_INFERENCE_URL` unset. No local layout weights are needed for this mode.
 
 ```sh
-LOOM_AI_URL=http://127.0.0.1:8021 backend/target/debug/loom
+LOOM_AI_URL=http://127.0.0.1:8021 backend/bin/loom
 ```
 
 Loom calls the original `/v1/ocr` with a complete file, accepts JSON or a
@@ -263,8 +263,9 @@ must continue using that server until migrated.
 1. Keep the legacy root and override one role at a time with its new `*_URL`.
    An override always uses the standard protocol. Set `LOOM_METADATA_MODEL`
    with `LOOM_METADATA_URL` to supersede the title included by legacy OCR.
-2. Before switching OCR, run `sh backend/fetch-models.sh`. Check model
-   identity and vector width before changing embeddings.
+2. Before switching OCR, run `sh backend/fetch-models.sh` and
+   `sh backend/fetch-runtime.sh` for [local scan processing](#scan-processing).
+   Check model identity and vector width before changing embeddings.
 3. After all roles have moved, remove `LOOM_AI_URL`. If both shared variables
    exist, `LOOM_INFERENCE_URL` wins. Restart Loom with the same `LOOM_DATA`.
    Existing originals and transcripts stay in place. Changing providers alone
@@ -296,7 +297,7 @@ ID and width from the old server.
   `qwen3-embedding`, otherwise `/l2-v1`. The default search index uses
   `qwen3-embedding-0.6b/last-l2-v1`.
 - `LOOM_EMBEDDING_QUERY_PREFIX` defaults to the retrieval instruction in
-  [config.rs](src/inference/config.rs) for Qwen3 Embedding, otherwise empty.
+  [config.go](config.go) for Qwen3 Embedding, otherwise empty.
   Changing a query prefix does not rebuild stored passages.
 - `LOOM_EMBEDDING_PASSAGE_PREFIX` defaults to empty. A nonempty prefix adds
   its SHA-256 digest to the stored ID, even with an explicit ID override.
@@ -336,7 +337,12 @@ whole library while the new vectors arrive.
 `sh backend/fetch-models.sh` verifies the SHA-256 pins in [models.lock](models.lock)
 and installs PP-LCNet and PP-DocLayoutV4 in `models/`. Use `LOOM_MODELS` to
 override that directory at setup and runtime. Inference weights live on the
-providers. The backend opens its two local ONNX sessions on first use.
+providers. Run `sh backend/fetch-runtime.sh` to install the SHA-256 verified
+CPU runtime from [runtime.lock](runtime.lock) in `models/lib/`. The script
+supports Apple Silicon and Linux on amd64 or arm64. To use your own compatible
+shared library, set `LOOM_ONNXRUNTIME` to its path. The backend uses the
+Microsoft Go bindings with cgo and opens both local sessions on first use.
+Neither compilation nor server startup downloads the runtime or models.
 
 Loom follows the [MiniCPM document parsing workflow](https://github.com/OpenBMB/MiniCPM-OCR/blob/main/docs/minicpm_ocr_1dot0_en.md#document-parsing-workflow).
 It rasterizes PDFs at 144 dpi, applies quarter-turn orientation and local

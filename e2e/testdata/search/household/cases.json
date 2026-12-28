@@ -1,0 +1,329 @@
+[
+  {
+    "id": "april-number",
+    "query": "BW41860",
+    "difficulty": "easy",
+    "answers": [
+      {
+        "document": "hwater04",
+        "page": 1,
+        "quote": "Statement BW41860 issued 2 May 2025"
+      }
+    ],
+    "distractors": [
+      "hwater05",
+      "hwater06"
+    ]
+  },
+  {
+    "id": "may-debit",
+    "query": "Which Brindleweir water statement shows a direct debit of 47.60 scheduled for 15 May 2025?",
+    "difficulty": "medium",
+    "answers": [
+      {
+        "document": "hwater04",
+        "page": 1,
+        "quote": "Direct debit of USD 47.60 is scheduled for 15 May 2025."
+      }
+    ],
+    "distractors": [
+      "hwater05",
+      "hwater06"
+    ]
+  },
+  {
+    "id": "purple-ring",
+    "query": "Why did the water crew put a purple ring around the boundary box cover under the leaves?",
+    "difficulty": "hard",
+    "answers": [
+      {
+        "document": "hwater04",
+        "page": 1,
+        "quote": "The ring helps our crew locate the cover under fallen leaves."
+      }
+    ],
+    "distractors": [
+      "hwater05",
+      "hwater06"
+    ]
+  },
+  {
+    "id": "water-spike",
+    "query": "Brindleweir May water bill 38 cubic metres 83.90",
+    "difficulty": "medium",
+    "answers": [
+      {
+        "document": "hwater05",
+        "page": 1,
+        "quote": "| Water used | 38 |"
+      }
+    ],
+    "distractors": [
+      "hwater04",
+      "hwater06"
+    ]
+  },
+  {
+    "id": "night-flow",
+    "query": "What rate did the overnight meter checks record between 01:00 and 04:00 before the continuous flow alert cleared in May?",
+    "difficulty": "hard",
+    "answers": [
+      {
+        "document": "hwater05",
+        "page": 2,
+        "quote": "The overnight draw held at 1.8 litres a minute from 01:00 to 04:00."
+      }
+    ],
+    "distractors": [
+      "hwater06",
+      "hpaidtank"
+    ]
+  },
+  {
+    "id": "open-claim",
+    "query": "Which Brindleweir statement warned that the full debit would still go ahead while my leak claim was open?",
+    "difficulty": "hard",
+    "answers": [
+      {
+        "document": "hwater05",
+        "page": 1,
+        "quote": "Claim WREN728 is still open. The full debit will go ahead."
+      }
+    ],
+    "distractors": [
+      "hwater06",
+      "hwater04"
+    ]
+  },
+  {
+    "id": "july-debit",
+    "query": "Brindleweir July debit 24.50",
+    "difficulty": "medium",
+    "answers": [
+      {
+        "document": "hwater06",
+        "page": 1,
+        "quote": "Direct debit of USD 24.50 is scheduled for 15 July 2025."
+      }
+    ],
+    "distractors": [
+      "hwater04",
+      "hwater05"
+    ]
+  },
+  {
+    "id": "allowance-cap",
+    "query": "How many cubic metres can count toward my annual leak allowance if the excess use was 22?",
+    "difficulty": "hard",
+    "answers": [
+      {
+        "document": "hwater06",
+        "page": 2,
+        "quote": "Our annual cap limits the allowance to 15 cubic metres per account."
+      }
+    ],
+    "distractors": [
+      "hwater05",
+      "hwater04"
+    ]
+  },
+  {
+    "id": "cistern-price",
+    "query": "Mallow Reed ceramic cistern estimate 276.00",
+    "difficulty": "easy",
+    "answers": [
+      {
+        "document": "hbidtank",
+        "page": 1,
+        "quote": "| Estimate total | | | 276.00 |"
+      }
+    ],
+    "distractors": [
+      "hpaidtank"
+    ]
+  },
+  {
+    "id": "shelf-removal",
+    "query": "Which plumbing quote said to remove the bamboo shelf before the visit and leave the inspection mirror in the cupboard?",
+    "difficulty": "hard",
+    "answers": [
+      {
+        "document": "hbidtank",
+        "page": 2,
+        "quote": "Please lift out the bamboo shelf above the toilet before we arrive."
+      }
+    ],
+    "distractors": [
+      "hpaidtank"
+    ]
+  },
+  {
+    "id": "final-charge",
+    "query": "Mallow Reed payment by card 101.75",
+    "difficulty": "medium",
+    "answers": [
+      {
+        "document": "hpaidtank",
+        "page": 1,
+        "quote": "Paid in full by card on 21 May 2025. Amount received USD 101.75."
+      }
+    ],
+    "distractors": [
+      "hbidtank"
+    ]
+  },
+  {
+    "id": "parts-fitted",
+    "query": "Did the plumber fit a new ceramic tank or replace the inlet diaphragm and flush seal after inspecting the glaze?",
+    "difficulty": "hard",
+    "answers": [
+      {
+        "document": "hpaidtank",
+        "page": 2,
+        "quote": "We replaced a split inlet diaphragm and a hardened flush seal."
+      }
+    ],
+    "distractors": [
+      "hbidtank"
+    ]
+  },
+  {
+    "id": "repair-certificate",
+    "query": "TRACEJ92",
+    "difficulty": "easy",
+    "answers": [
+      {
+        "document": "hpaidtank",
+        "page": 3,
+        "quote": "Certificate TRACEJ92"
+      }
+    ],
+    "distractors": [
+      "hbidtank",
+      "hwater05"
+    ]
+  },
+  {
+    "id": "counter-sale",
+    "query": "SPUR5583",
+    "difficulty": "easy",
+    "answers": [
+      {
+        "document": "htinbird",
+        "page": 1,
+        "quote": "Counter sale SPUR5583"
+      }
+    ],
+    "distractors": []
+  },
+  {
+    "id": "dye-typo",
+    "query": "Tinbird Hardware violet dye tabelts pack cash",
+    "difficulty": "medium",
+    "answers": [
+      {
+        "document": "htinbird",
+        "page": 1,
+        "quote": "| Violet dye tablets, pack of 6 | 4.20 |"
+      }
+    ],
+    "distractors": [
+      "hpaidtank"
+    ]
+  },
+  {
+    "id": "spare-gasket",
+    "query": "Ashkiln inventory spare overflow gasket",
+    "difficulty": "medium",
+    "answers": [
+      {
+        "document": "hraincare",
+        "page": 2,
+        "quote": "| Spare overflow gasket | 1 | Service pouch |"
+      }
+    ],
+    "distractors": [
+      "hpaidtank"
+    ]
+  },
+  {
+    "id": "winter-storage",
+    "query": "Where should I store the Wagtail 12 drain plug during the winter shutdown so I can find it again in spring?",
+    "difficulty": "hard",
+    "answers": [
+      {
+        "document": "hraincare",
+        "page": 4,
+        "quote": "Store the drain plug in the service pouch until spring."
+      }
+    ],
+    "distractors": []
+  },
+  {
+    "id": "frost-exclusion",
+    "query": "Does the warranty cover an ice split when the drain plug was left in the pump during a freeze?",
+    "difficulty": "hard",
+    "answers": [
+      {
+        "document": "hraincare",
+        "page": 5,
+        "quote": "An ice split caused by leaving the pump drain plug in place is excluded."
+      }
+    ],
+    "distractors": []
+  },
+  {
+    "id": "owner-deadline",
+    "query": "How many days after selling the house do both owners have to file the Ashkiln transfer form?",
+    "difficulty": "hard",
+    "answers": [
+      {
+        "document": "hraincare",
+        "page": 6,
+        "quote": "File the transfer form within 21 calendar days of the sale."
+      }
+    ],
+    "distractors": []
+  },
+  {
+    "id": "claim-history",
+    "query": "Find both Brindleweir water statements for leak review WREN728, from the open claim to the approval.",
+    "difficulty": "medium",
+    "answers": [
+      {
+        "document": "hwater05",
+        "page": 1,
+        "quote": "Claim WREN728 is still open. The full debit will go ahead."
+      },
+      {
+        "document": "hwater06",
+        "page": 1,
+        "quote": "Claim WREN728 was approved on 12 June 2025."
+      }
+    ],
+    "distractors": [
+      "hwater04"
+    ]
+  },
+  {
+    "id": "repair-history",
+    "query": "Show the estimate and the paid invoice for Mallow Reed Plumbing repair file TARN934 in the downstairs cloakroom.",
+    "difficulty": "medium",
+    "answers": [
+      {
+        "document": "hbidtank",
+        "page": 1,
+        "quote": "Repair file TARN934 - estimate for approval"
+      },
+      {
+        "document": "hpaidtank",
+        "page": 1,
+        "quote": "Repair file TARN934 - paid in full"
+      }
+    ],
+    "distractors": [
+      "htinbird",
+      "hwater05"
+    ]
+  }
+]

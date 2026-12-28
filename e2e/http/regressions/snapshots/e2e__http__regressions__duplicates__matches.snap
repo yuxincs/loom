@@ -1,5 +1,5 @@
 ---
-source: ../e2e/http/regressions/duplicates.rs
+source: e2e/http/regressions/duplicates.go
 expression: matches
 ---
 [

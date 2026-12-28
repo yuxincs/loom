@@ -1,5 +1,5 @@
 ---
-source: ../e2e/http/regressions/settings.rs
+source: e2e/http/regressions/settings.go
 expression: defaults
 ---
 {

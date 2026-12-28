@@ -9,7 +9,7 @@ if (!directory || !isAbsolute(directory) || !existsSync(join(directory, '.test-o
 
 export const root = directory;
 export const origin = url;
-// Rust stages only reviewed synthetic files. Discover them here so adding
+// Go stages only reviewed synthetic files. Discover them here so adding
 // a fixture does not require maintaining another list in the driver.
 const uploads = join(root, 'uploads');
 const files = readdirSync(uploads, { withFileTypes: true })
@@ -48,7 +48,7 @@ type Reply = { done: true } | { seq: number; scenario: string; input: Input };
 type Observations = Record<string, unknown>;
 
 // Keep the private controller URL in the test runner, outside the browser.
-// Rust compares the observations before sending the next action.
+// Go compares the observations before sending the next action.
 export async function drive(perform: (scenario: string, input: Input) => Promise<Observations>) {
   const endpoint = process.env.LOOM_DRIVER_URL;
   const match = endpoint?.match(/^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})\/([A-Za-z0-9_-]+)\/web$/);

@@ -1,0 +1,350 @@
+[
+  {
+    "id": "canal-receipt",
+    "query": "VIRAGE17",
+    "difficulty": "easy",
+    "answers": [
+      {
+        "document": "jcanal",
+        "page": 1,
+        "quote": "Ride receipt VIRAGE17"
+      }
+    ],
+    "distractors": []
+  },
+  {
+    "id": "bike-deposit",
+    "query": "Find my April cargo bike receipt for the ride with a front basket where the lock closed and no deposit was retained",
+    "difficulty": "hard",
+    "answers": [
+      {
+        "document": "jcanal",
+        "page": 1,
+        "quote": "Lock closed. No deposit retained."
+      }
+    ],
+    "distractors": [
+      "jhirecar",
+      "jinnbill"
+    ]
+  },
+  {
+    "id": "quiet-coach",
+    "query": "Willow Express window seat in the quiet coach",
+    "difficulty": "easy",
+    "answers": [
+      {
+        "document": "joutbound",
+        "page": 1,
+        "quote": "Your seat is 14A by the window in coach C."
+      }
+    ],
+    "distractors": [
+      "jretimed",
+      "jexpenses"
+    ]
+  },
+  {
+    "id": "voluntary-exchange",
+    "query": "I paid at the Fernwick ticket office in July. Which advance single quoted a fee for a voluntary exchange before departure?",
+    "difficulty": "hard",
+    "answers": [
+      {
+        "document": "joutbound",
+        "page": 1,
+        "quote": "For a voluntary exchange before departure, pay EUR 12.00 plus any difference in fare."
+      }
+    ],
+    "distractors": [
+      "jretimed"
+    ]
+  },
+  {
+    "id": "bridge-inspection",
+    "query": "Brindle Viaduct train cancellation notice",
+    "difficulty": "medium",
+    "answers": [
+      {
+        "document": "jretimed",
+        "page": 1,
+        "quote": "Bridge inspections at Brindle Viaduct have cancelled the morning express on 11 September 2025."
+      }
+    ],
+    "distractors": [
+      "joutbound"
+    ]
+  },
+  {
+    "id": "platform-shuttle",
+    "query": "I need the replacment train ticket that gave me an aisle seat on Heron Local and a free shuttle from the clock tower",
+    "difficulty": "hard",
+    "answers": [
+      {
+        "document": "jretimed",
+        "page": 1,
+        "quote": "A shuttle to the harbour leaves from the clock tower at 12:40."
+      }
+    ],
+    "distractors": [
+      "joutbound",
+      "jexpenses"
+    ]
+  },
+  {
+    "id": "rail-ticket-history",
+    "query": "Both North Reed Rail tickets for RQ7318",
+    "difficulty": "medium",
+    "answers": [
+      {
+        "document": "joutbound",
+        "page": 1,
+        "quote": "Original booking RQ7318"
+      },
+      {
+        "document": "jretimed",
+        "page": 1,
+        "quote": "Timetable change RQ7318"
+      }
+    ],
+    "distractors": [
+      "jexpenses"
+    ]
+  },
+  {
+    "id": "rental-credit",
+    "query": "Violet Mile credit note CN4726",
+    "difficulty": "easy",
+    "answers": [
+      {
+        "document": "jrebate",
+        "page": 1,
+        "quote": "Credit reference CN4726 issued 18 September 2025"
+      }
+    ],
+    "distractors": [
+      "jhirecar",
+      "jexpenses"
+    ]
+  },
+  {
+    "id": "hold-or-credit",
+    "query": "Did the depot return my cleaning money as a separate credit or just release my security hold after reviewing the wet liner?",
+    "difficulty": "hard",
+    "answers": [
+      {
+        "document": "jrebate",
+        "page": 1,
+        "quote": "Allow three to five banking days for it to appear as a separate credit."
+      }
+    ],
+    "distractors": [
+      "jhirecar",
+      "jexpenses"
+    ]
+  },
+  {
+    "id": "card-refund",
+    "query": "Violet Mile refund of 38.00 to the original payment card on 18 September",
+    "difficulty": "medium",
+    "answers": [
+      {
+        "document": "jrebate",
+        "page": 1,
+        "quote": "The refund was sent to the original payment card on 18 September."
+      }
+    ],
+    "distractors": [
+      "jexpenses",
+      "jhirecar"
+    ]
+  },
+  {
+    "id": "hatchback-invoice",
+    "query": "final invoice for the teal Tern Seven hatchback and locking roof box",
+    "difficulty": "medium",
+    "answers": [
+      {
+        "document": "jhirecar",
+        "page": 1,
+        "quote": "Mira Quell collected a teal Tern Seven hatchback from Larkspur Quay depot"
+      }
+    ],
+    "distractors": [
+      "jrebate",
+      "jexpenses"
+    ]
+  },
+  {
+    "id": "distance-allowance",
+    "query": "Did I stay under the 300 km allowance when I returned the hatchback with a full tank and both keys?",
+    "difficulty": "hard",
+    "answers": [
+      {
+        "document": "jhirecar",
+        "page": 2,
+        "quote": "Distance travelled 268 km against an allowance of 300 km."
+      }
+    ],
+    "distractors": [
+      "jexpenses",
+      "jrebate"
+    ]
+  },
+  {
+    "id": "pickup-review",
+    "query": "MOSS28",
+    "difficulty": "easy",
+    "answers": [
+      {
+        "document": "jhirecar",
+        "page": 2,
+        "quote": "inspection reference MOSS28"
+      }
+    ],
+    "distractors": [
+      "jrebate"
+    ]
+  },
+  {
+    "id": "hire-paperwork",
+    "query": "Violet Mile Rentals paperwork for hire VM6842",
+    "difficulty": "medium",
+    "answers": [
+      {
+        "document": "jhirecar",
+        "page": 1,
+        "quote": "Vehicle hire VM6842"
+      },
+      {
+        "document": "jrebate",
+        "page": 1,
+        "quote": "Refund for hire VM6842"
+      }
+    ],
+    "distractors": [
+      "jexpenses"
+    ]
+  },
+  {
+    "id": "room-transfer",
+    "query": "Tideglass Inn service lift room transfer",
+    "difficulty": "easy",
+    "answers": [
+      {
+        "document": "jinnbill",
+        "page": 1,
+        "quote": "Reception moved the guest from room 203 to room 318 at no extra cost."
+      }
+    ],
+    "distractors": [
+      "jexpenses"
+    ]
+  },
+  {
+    "id": "packed-breakfast",
+    "query": "packed breakfast with rye bread and plum jam",
+    "difficulty": "medium",
+    "answers": [
+      {
+        "document": "jinnbill",
+        "page": 2,
+        "quote": "The kitchen supplied rye bread and plum jam in place of the usual almond pastry."
+      }
+    ],
+    "distractors": [
+      "jexpenses"
+    ]
+  },
+  {
+    "id": "hotel-balance",
+    "query": "Which Tideglass Inn checkout receipt shows the 100.00 deposit was applied before I paid the remaining 353.00 by card?",
+    "difficulty": "hard",
+    "answers": [
+      {
+        "document": "jinnbill",
+        "page": 3,
+        "quote": "A single card payment of EUR 353.00 settled the account at departure."
+      }
+    ],
+    "distractors": [
+      "jexpenses",
+      "jhirecar"
+    ]
+  },
+  {
+    "id": "transfer-reference",
+    "query": "PLOVER19",
+    "difficulty": "easy",
+    "answers": [
+      {
+        "document": "jexpenses",
+        "page": 5,
+        "quote": "payment reference PLOVER19"
+      }
+    ],
+    "distractors": [
+      "jrebate"
+    ]
+  },
+  {
+    "id": "offline-ferry",
+    "query": "Puffin Spit expenses mentioning a handwritten ferry receipt for 8.20",
+    "difficulty": "medium",
+    "answers": [
+      {
+        "document": "jexpenses",
+        "page": 2,
+        "quote": "A handwritten ferry receipt signed by the deckhand is attached."
+      }
+    ],
+    "distractors": [
+      "jinnbill"
+    ]
+  },
+  {
+    "id": "dinner-cap",
+    "query": "Find the claim where the Saffron Oar dinner exceeded the evening meal cap and the volunteers provided supper on another night",
+    "difficulty": "hard",
+    "answers": [
+      {
+        "document": "jexpenses",
+        "page": 3,
+        "quote": "The Saffron Oar dinner exceeded the evening meal cap by EUR 1.80."
+      }
+    ],
+    "distractors": [
+      "jinnbill"
+    ]
+  },
+  {
+    "id": "parking-exception",
+    "query": "Lookout garage parking permit in place of blank slip",
+    "difficulty": "medium",
+    "answers": [
+      {
+        "document": "jexpenses",
+        "page": 4,
+        "quote": "A photograph of the dashboard permit beside the barrier clock supports the EUR 11.00 entry."
+      }
+    ],
+    "distractors": [
+      "jhirecar"
+    ]
+  },
+  {
+    "id": "net-expenses",
+    "query": "What was left to pay for the shorebird field visit after taking out a travel advance of 230.00 and the rental credit?",
+    "difficulty": "hard",
+    "answers": [
+      {
+        "document": "jexpenses",
+        "page": 5,
+        "quote": "A bank transfer of EUR 570.70 was released on 24 September"
+      }
+    ],
+    "distractors": [
+      "jrebate",
+      "jinnbill"
+    ]
+  }
+]
