@@ -36,6 +36,6 @@ while read -r platform lib sha archive_sha url; do
     chmod 700 "$stage/$lib"
     mv "$stage/$lib" "$dir/$lib"
     exit 0
-done < "$here/runtime.lock"
+done < "$here/internal/ocr/runtime.lock"
 echo "Missing runtime pin for $target" >&2
 exit 1

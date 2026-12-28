@@ -4,6 +4,28 @@ Run the [development setup](../README.md#development) from the repository root.
 One Go process owns the library, SQLite, page processing, search, jobs and HTTP
 listeners. The model servers are independent. Loom starts no model daemon.
 
+## Go packages
+
+[main.go](main.go) selects the command. [library](internal/library) opens the
+database, connects the services, and starts and stops the workers. All backend
+packages are under [internal/](internal/), so the web, iOS and E2E clients use
+the same HTTP contract.
+
+| Responsibility | Packages |
+| --- | --- |
+| Listeners, authentication and request handling | [httpapi](internal/httpapi) and [device](internal/device) |
+| Uploads, reads, edits, merges and deletion | [document](internal/document), [duplicates](internal/duplicates) and [collections](internal/collections) |
+| Durable jobs and OCR publication | [ingest](internal/ingest), [refresh](internal/refresh) and [processing](internal/processing) |
+| PDF and image handling, layout and page boundaries | [media](internal/media), [ocr](internal/ocr), [figure](internal/figure) and [pages](internal/pages) |
+| SQLite transactions and file ownership | [db](internal/db), [files](internal/files) and [images](internal/images) |
+| Text splitting, embedding storage and retrieval | [chunk](internal/chunk), [index](internal/index), [vector](internal/vector) and [search](internal/search) |
+| Provider requests, titles and model selection | [inference](internal/inference), [metadata](internal/metadata) and [settings](internal/settings) |
+
+For example, an upload enters through `httpapi`. The `document` service reserves
+the file and commits the document and its ingest job together. The `ingest`
+worker can then resume processing after a restart. It shares the same OCR and
+figure storage path with `refresh`.
+
 ## Two contracts
 
 | Contract | Caller | Server | Compatibility target |
@@ -63,7 +85,7 @@ receive an entire rasterized page when layout detection finds no regions.
 The optional title server receives up to 12,000 UTF-8 bytes of trimmed OCR.
 Loom keeps up to 4,096 bytes intact. Between that and 12,000 bytes, it only
 filters documents with recurring blocks. For longer documents the
-[passage selector](metadata_passages.go) always scans the full transcript.
+[passage selector](internal/metadata/passages.go) always scans the full transcript.
 It prioritizes headings, issuer and subject cues and labeled dates, discounts
 recurring boilerplate, and marks gaps between source-ordered passages with
 `[…]`. This runs locally before indexing without extra model calls. The
@@ -217,7 +239,7 @@ entire pool once, then returns the requested range. On any incomplete
 result it keeps the original retrieval order. Smart collection matching
 continues to send up to ten longer passages per request.
 
-For a nonempty query, the [server budget](server.go) starts
+For a nonempty query, the [server budget](internal/httpapi/server.go) starts
 before device authentication. Query embedding can use the first 1,300 ms.
 Loom falls back to BM25 when that time expires. Database retrieval and
 reranking must finish within 1,600 ms of the same start. If the database
@@ -297,7 +319,7 @@ ID and width from the old server.
   `qwen3-embedding`, otherwise `/l2-v1`. The default search index uses
   `qwen3-embedding-0.6b/last-l2-v1`.
 - `LOOM_EMBEDDING_QUERY_PREFIX` defaults to the retrieval instruction in
-  [config.go](config.go) for Qwen3 Embedding, otherwise empty.
+  [config.go](internal/inference/config.go) for Qwen3 Embedding, otherwise empty.
   Changing a query prefix does not rebuild stored passages.
 - `LOOM_EMBEDDING_PASSAGE_PREFIX` defaults to empty. A nonempty prefix adds
   its SHA-256 digest to the stored ID, even with an explicit ID override.
@@ -334,8 +356,8 @@ whole library while the new vectors arrive.
 
 ## Scan processing
 
-`make models` verifies the SHA-256 pins in [models.lock](models.lock) and
-[runtime.lock](runtime.lock), then installs PP-LCNet and PP-DocLayoutV4 in
+`make models` verifies the SHA-256 pins in [models.lock](internal/ocr/models.lock) and
+[runtime.lock](internal/ocr/runtime.lock), then installs PP-LCNet and PP-DocLayoutV4 in
 `models/` and the CPU runtime in `models/lib/`. Use `LOOM_MODELS` to override
 that directory at setup and runtime. Other model weights live on the
 providers. The [runtime installer](fetch-runtime.sh)

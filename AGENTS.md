@@ -13,6 +13,13 @@
 - Keep the private provider contract in `api/ai.json`. Mark the root and each operation `x-internal: true`. Validate it with `make check-api`. Never publish it under `/docs` or expose model routes from the backend.
 - Preserve existing clients and providers when evolving either contract. Add compatible fields or operations and exercise existing wire formats in the HTTP suite. Version breaking changes separately and preserve the prior path through migration.
 
+## Go backend
+
+Keep `backend/main.go` focused on the CLI and process lifecycle. Put backend
+logic in [internal packages](backend/README.md#go-packages). Wire services in
+`library`, handle HTTP transport in `httpapi`, and keep domain packages
+independent of both. Exercise the backend through the existing E2E harness.
+
 ## End-to-end verification
 
 Keep all tests in `e2e/` behind the Go harness. Do not add unit tests or

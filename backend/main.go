@@ -3,75 +3,18 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log"
 	"os"
 	"os/signal"
 	"path/filepath"
-	"sync"
 	"syscall"
-	"time"
 
-	"golang.org/x/sys/unix"
+	"github.com/yuxincs/loom/backend/internal/httpapi"
+	"github.com/yuxincs/loom/backend/internal/library"
+	"github.com/yuxincs/loom/backend/internal/ocr"
 )
-
-type app struct {
-	dir                                                       string
-	db, reads                                                 *sql.DB
-	models                                                    modelSettings
-	ocr                                                       ocrEngine
-	render                                                    chan struct{}
-	imagePages                                                imagePages
-	composition                                               sync.Mutex
-	samples                                                   sync.WaitGroup
-	wake, imageCleanup, fileWake, collectionWake, refreshWake chan struct{}
-}
-
-// SQLite owns the work. Each queue has one consumer and one buffered wakeup,
-// including when a commit happens just before the consumer starts waiting.
-func notify(ch chan struct{}) {
-	select {
-	case ch <- struct{}{}:
-	default:
-	}
-}
-
-func waitFor(ctx context.Context, ch <-chan struct{}, delay time.Duration) bool {
-	var due <-chan time.Time
-	if delay >= 0 {
-		t := time.NewTimer(delay)
-		defer t.Stop()
-		due = t.C
-	}
-	select {
-	case <-ctx.Done():
-		return false
-	case <-ch:
-	case <-due:
-	}
-	return ctx.Err() == nil
-}
-
-func env(key, fallback string) string {
-	if value, ok := os.LookupEnv(key); ok {
-		return value
-	}
-	return fallback
-}
-
-func lockLibrary(dir, name string) (*os.File, error) {
-	f, err := os.OpenFile(filepath.Join(dir, name), os.O_WRONLY|os.O_CREATE|unix.O_NOFOLLOW, 0600)
-	if err != nil {
-		return nil, err
-	}
-	if err = unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		_ = f.Close()
-		return nil, err
-	}
-	return f, nil
-}
 
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -82,7 +25,10 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
-	dir := env("LOOM_DATA", ".loom")
+	dir, ok := os.LookupEnv("LOOM_DATA")
+	if !ok {
+		dir = ".loom"
+	}
 	if len(args) == 0 {
 		for _, name := range []string{"originals", "modified", "revisions"} {
 			path := filepath.Join(dir, name)
@@ -105,66 +51,49 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 	if len(args) == 0 || args[0] == "refresh" {
-		if err := validateFixtures(dir); err != nil {
+		if err := ocr.ValidateFixtures(dir); err != nil {
 			return err
 		}
 	}
-	a := &app{dir: dir, render: make(chan struct{}, 4), wake: make(chan struct{}, 1), imageCleanup: make(chan struct{}, 1), fileWake: make(chan struct{}, 1), collectionWake: make(chan struct{}, 1), refreshWake: make(chan struct{}, 1)}
-	defer a.ocr.close()
-	life, stop := context.WithCancel(ctx)
-	defer stop()
-	if err = a.configureModels(life); err != nil {
-		return err
-	}
-	a.db, err = openDB(dir, true)
+	lib, err := library.Open(ctx, dir)
 	if err != nil {
 		return err
 	}
-	defer a.db.Close()
-	a.reads, err = openDB(dir, false)
-	if err != nil {
-		return err
-	}
-	defer a.reads.Close()
+	defer lib.Close()
 	if len(args) > 0 {
 		switch {
 		case args[0] == "device":
-			return deviceCommand(a.db, args[1:])
+			return lib.Devices.Command(os.Stdout, args[1:])
 		case args[0] == "refresh" && len(args) == 2:
-			if err := a.initRefresh(); err != nil {
+			if err := lib.Refresh.Init(); err != nil {
 				return err
 			}
-			return a.refreshCommand(ctx, args[1])
+			return lib.Refresh.Command(ctx, args[1])
 		case args[0] != "import-images" || len(args) != 4:
 			return errors.New("Usage: loom [device create <name> | device list | device revoke <id> | refresh --start|--resume|--retry | import-images PLAN CROPS ORIGINALS]")
 		}
 	}
-	lock, err := lockLibrary(dir, "core.lock")
-	if err != nil {
-		return fmt.Errorf("Cannot acquire exclusive Loom library lock: %w", err)
+	if err := lib.Lock(); err != nil {
+		return err
 	}
-	defer lock.Close()
 	if len(args) > 0 {
-		if err := a.initRefresh(); err != nil {
+		if err := lib.Refresh.Init(); err != nil {
 			return err
 		}
-		return a.importImages(args[1], args[2], args[3])
+		documents, images, err := lib.Images.Import(args[1], args[2], args[3])
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Verified %d documents and attached %d images.\n", documents, images)
+		return nil
 	}
-	listeners, err := bindListeners()
+	listeners, err := httpapi.Bind()
 	if err != nil {
 		return err
 	}
-	defer listeners.close()
-	if err = a.initialize(); err != nil {
-		return fmt.Errorf("open Loom library: %w", err)
-	}
-	var jobs sync.WaitGroup
-	defer func() { stop(); jobs.Wait(); a.samples.Wait() }()
-	if err = a.startRefresh(life, &jobs); err != nil {
+	defer listeners.Close()
+	if err := lib.Start(); err != nil {
 		return err
 	}
-	for _, worker := range []func(context.Context){a.imageWorker, a.fileWorker, a.indexWorker, a.collectionWorker} {
-		jobs.Go(func() { worker(life) })
-	}
-	return a.serve(life, listeners)
+	return listeners.Serve(ctx, lib)
 }

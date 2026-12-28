@@ -38,7 +38,7 @@ for an unsigned iPhone and iPad build with Xcode. `make release` builds
 the app and docs with a stripped `backend/bin/loom`. `make clean` removes
 build products while keeping dependencies, models and library data.
 
-`make models` installs the two scan models and [ONNX Runtime](backend/runtime.lock)
+`make models` installs the two scan models and [ONNX Runtime](backend/internal/ocr/runtime.lock)
 on the host. Only local scan processing needs this step. Builds and E2E tests
 run without weights or ONNX Runtime. SQLite with FTS5 comes with the Go module.
 
@@ -144,10 +144,10 @@ Go server reads the existing database, resumes pending work and reuses
 compatible vectors. Switching binaries alone does not trigger OCR.
 
 At startup, [Core](backend/main.go) runs the
-[document and chunk migration](backend/database.go) before starting
+[document and chunk migration](backend/internal/library/migrate.go) before starting
 workers. It reads SQLite's `PRAGMA user_version`, upgrades older libraries
 and commits the version and schema changes in the same transaction.
-Version **6** builds the [document-level FTS5 index](backend/schema/ranking/fts.sql)
+Version **6** builds the [document-level FTS5 index](backend/internal/db/schema/ranking/fts.sql)
 from existing rows. Triggers update the index in the same transaction as a
 document insert, edit or deletion. The migration preserves existing vectors.
 A newer version stops startup.
@@ -157,8 +157,8 @@ from 4B queues a resumable vector rebuild. Existing text remains searchable
 with BM25 throughout. To keep a 4B index, [retain the original model, identity
 and dimensions](backend/README.md#reusing-an-existing-index-with-another-provider).
 
-Other tables, including [OCR jobs](backend/refresh.go) and
-[upload receipts](backend/upload.go), have separate startup checks
+Other tables, including [OCR jobs](backend/internal/refresh/service.go) and
+[upload receipts](backend/internal/files/reservations.go), have separate startup checks
 for missing tables or columns. For a rollback, restore a consistent backup
 of the library directory. Changing `user_version` by hand cannot undo an
 upgrade or restore removed fields.
@@ -676,7 +676,7 @@ newest, oldest and title sorts bypass reranking.
 
 The API returns BM25 results for text queries unless the body includes `"semantic": true`.
 Bundled SQLite includes FTS5. A nonempty search has a two-second target.
-The [backend budget](backend/server.go) leaves 400 ms for the
+The [backend budget](backend/internal/httpapi/server.go) leaves 400 ms for the
 client's typing delay, transfer and rendering. The remaining 1,600 ms cover
 device authentication, query embedding, retrieval and all reranker requests.
 If embedding fails or reaches 1,300 ms from the start of the request,
