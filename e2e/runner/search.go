@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/pdfcpu/pdfcpu/pkg/api"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	"github.com/yuxincs/loom/e2e/fixtures"
 	"github.com/yuxincs/loom/e2e/internal/check"
 )
@@ -30,11 +31,13 @@ type searchCase struct {
 }
 
 func pageCount(path string) int {
-	if filepath.Ext(path) == ".pdf" {
-		return check.Must(api.PageCountFile(context.Background(), path))
-	}
 	f := check.Must(os.Open(path))
 	defer f.Close()
+	if filepath.Ext(path) == ".pdf" {
+		cfg := model.NewStatelessConfiguration()
+		cfg.Offline = true
+		return check.Must(api.PageCount(context.Background(), f, cfg))
+	}
 	_, _, err := image.DecodeConfig(f)
 	check.OK(err)
 	return 1

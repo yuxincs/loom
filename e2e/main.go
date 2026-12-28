@@ -19,7 +19,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/pdfcpu/pdfcpu/pkg/api"
 	client "github.com/yuxincs/loom/e2e/http"
 	"github.com/yuxincs/loom/e2e/http/regressions"
 	"github.com/yuxincs/loom/e2e/internal/check"
@@ -104,7 +103,6 @@ func main() {
 }
 
 func run() {
-	api.DisableConfigDir()
 	if root := os.Getenv("LOOM_E2E_WORKER"); root != "" {
 		worker(internalClient(), root)
 		return
@@ -197,8 +195,7 @@ func (r *result) launch(ctx context.Context, binary string, selection []byte) {
 	select {
 	case <-ctx.Done():
 		_ = cmd.Process.Signal(syscall.SIGTERM)
-		<-done
-		check.OK(ctx.Err())
+		check.OK(errors.Join(ctx.Err(), <-done))
 	case err := <-done:
 		check.That(err == nil, "failed after %.2fs (%v)", time.Since(start).Seconds(), err)
 	}

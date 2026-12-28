@@ -83,7 +83,9 @@ func (p *poolRanker) score(w http.ResponseWriter, r *http.Request) {
 		if numbers[len(numbers)-1] == 50 {
 			// Stall after sending headers to exercise a body-read timeout.
 			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprint(w, `{"private-rerank-body":`)
+			if _, err := fmt.Fprint(w, `{"private-rerank-body":`); err != nil {
+				return
+			}
 			if http.NewResponseController(w).Flush() != nil {
 				return
 			}

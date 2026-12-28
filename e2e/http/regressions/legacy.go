@@ -37,14 +37,14 @@ func legacyIllustration(w http.ResponseWriter, geometryOnly bool) {
 	})
 	if geometryOnly {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write(manifest)
+		_, _ = w.Write(manifest)
 		return
 	}
 	w.Header().Set("Content-Type", "multipart/mixed; boundary=loom-test")
-	fmt.Fprintf(w, "--loom-test\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s\r\n", len(manifest), manifest)
-	fmt.Fprintf(w, "--loom-test\r\nContent-Type: image/png\r\nContent-Length: %d\r\nContent-ID: <%s>\r\n\r\n", len(png), hash)
-	w.Write(png)
-	fmt.Fprint(w, "\r\n--loom-test--\r\n")
+	_, _ = fmt.Fprintf(w, "--loom-test\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s\r\n", len(manifest), manifest)
+	_, _ = fmt.Fprintf(w, "--loom-test\r\nContent-Type: image/png\r\nContent-Length: %d\r\nContent-ID: <%s>\r\n\r\n", len(png), hash)
+	_, _ = w.Write(png)
+	_, _ = fmt.Fprint(w, "\r\n--loom-test--\r\n")
 }
 
 func legacyOCR(w http.ResponseWriter, r *http.Request) {
@@ -83,39 +83,39 @@ func legacyOCR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.Write(check.JSON(res))
+	_, _ = w.Write(check.JSON(res))
 }
 
 func legacyProvider() *httptest.Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/ocr", legacyOCR)
 	mux.HandleFunc("POST /geometry/v1/ocr", func(w http.ResponseWriter, r *http.Request) {
-		io.Copy(io.Discard, r.Body)
+		_, _ = io.Copy(io.Discard, r.Body)
 		legacyIllustration(w, true)
 	})
 	mux.Handle("/geometry/", http.StripPrefix("/geometry", mux))
 	mux.HandleFunc("POST /private-ocr-fixture/v1/ocr", func(w http.ResponseWriter, r *http.Request) {
-		io.Copy(io.Discard, r.Body)
-		http.Error(w, "private-ocr-body", 503)
+		_, _ = io.Copy(io.Discard, r.Body)
+		http.Error(w, "private-ocr-body", http.StatusServiceUnavailable)
 	})
 	mux.HandleFunc("POST /private-ocr-stream/v1/ocr", func(w http.ResponseWriter, r *http.Request) {
-		io.Copy(io.Discard, r.Body)
+		_, _ = io.Copy(io.Discard, r.Body)
 		w.Header().Set("Content-Type", "multipart/mixed; boundary=loom-test")
-		fmt.Fprint(w, "--loom-test\r\nContent-Disposition: form-data; name=\"private-ocr-field\"\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{")
+		_, _ = fmt.Fprint(w, "--loom-test\r\nContent-Disposition: form-data; name=\"private-ocr-field\"\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{")
 	})
 	mux.HandleFunc("POST /private-ocr-json/v1/ocr", func(w http.ResponseWriter, r *http.Request) {
-		io.Copy(io.Discard, r.Body)
+		_, _ = io.Copy(io.Discard, r.Body)
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"title":"private-ocr-value","markdown":}`)
+		_, _ = fmt.Fprint(w, `{"title":"private-ocr-value","markdown":}`)
 	})
 	mux.HandleFunc("POST /private-ocr-range/v1/ocr", func(w http.ResponseWriter, r *http.Request) {
-		io.Copy(io.Discard, r.Body)
+		_, _ = io.Copy(io.Discard, r.Body)
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"title":"private-ocr-value","markdown":"text","page_ranges":[{"page":1,"start":0,"end":99}]}`)
+		_, _ = fmt.Fprint(w, `{"title":"private-ocr-value","markdown":"text","page_ranges":[{"page":1,"start":0,"end":99}]}`)
 	})
 	mux.HandleFunc("GET /v1/embeddings/model", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write(check.JSON(Object{"model_id": legacyFixtureModel, "dimensions": 2}))
+		_, _ = w.Write(check.JSON(Object{"model_id": legacyFixtureModel, "dimensions": 2}))
 	})
 	post := func(path string, handler func(Object) Object) {
 		mux.HandleFunc("POST /v1/"+path, func(w http.ResponseWriter, r *http.Request) {
@@ -130,7 +130,7 @@ func legacyProvider() *httptest.Server {
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
-			w.Write(check.JSON(result))
+			_, _ = w.Write(check.JSON(result))
 		})
 	}
 	post("title", func(input Object) Object {
@@ -211,7 +211,7 @@ func legacy(lib *runner.Library) {
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
 		check.OK(cmd.Start())
-		timer := time.AfterFunc(10*time.Second, func() { cmd.Process.Kill() })
+		timer := time.AfterFunc(10*time.Second, func() { _ = cmd.Process.Kill() })
 		err := cmd.Wait()
 		timer.Stop()
 		msg := stderr.String()

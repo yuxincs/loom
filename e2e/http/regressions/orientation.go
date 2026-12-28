@@ -127,7 +127,6 @@ func checkPreview(app *runner.Backend, doc Object, page, clockwise int, skew flo
 }
 
 func verifyPDFStreams(original, corrected []byte) {
-	pdf.DisableConfigDir()
 	ctx := context.Background()
 	read := func(data []byte) *model.Context {
 		cfg := model.NewStatelessConfiguration()

@@ -103,8 +103,32 @@ func loadedImages(app *runner.Backend, doc Object, page int, markdown string) []
 		path := fmt.Sprintf("/documents/%d/images/%d", check.Int(doc["id"]), id)
 		data := app.Do(app.Get(path), 200).Body
 		check.Must(png.Decode(bytes.NewReader(data)))
-		labels = append(labels, string(image.Text(source)))
+		labels = append(labels, imageLabel(image, source))
 		return ast.WalkSkipChildren, nil
 	}))
 	return labels
+}
+
+// Image labels may contain nested inline formatting and soft line breaks.
+func imageLabel(image *ast.Image, source []byte) string {
+	var label bytes.Buffer
+	check.OK(ast.Walk(image, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if entering {
+			switch node := n.(type) {
+			case *ast.Text:
+				label.Write(node.Value(source))
+				if node.SoftLineBreak() {
+					label.WriteByte('\n')
+				}
+			case *ast.String:
+				label.Write(node.Value)
+			case *ast.AutoLink:
+				label.Write(node.Label(source))
+			case *ast.RawHTML:
+				label.Write(node.Segments.Value(source))
+			}
+		}
+		return ast.WalkContinue, nil
+	}))
+	return label.String()
 }

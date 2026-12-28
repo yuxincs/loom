@@ -188,7 +188,7 @@ func checkDeviceConfiguration(root, inference string) {
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
 		check.OK(cmd.Start())
-		timer := time.AfterFunc(5*time.Second, func() { cmd.Process.Kill() })
+		timer := time.AfterFunc(5*time.Second, func() { _ = cmd.Process.Kill() })
 		err := cmd.Wait()
 		timer.Stop()
 		check.That(err != nil && strings.Contains(stderr.String(), expected), "backend failed to reject %s: %s", setting, stderr.String())

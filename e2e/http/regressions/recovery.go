@@ -64,7 +64,7 @@ func blockedFixture(doc fixtures.Document) Object {
 
 func lockFixture(file *os.File) func() {
 	if err := unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		file.Close()
+		_ = file.Close()
 		check.OK(err)
 	}
 	return func() { _ = file.Close() }
