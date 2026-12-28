@@ -9,6 +9,7 @@ import (
 	"github.com/yuxincs/loom/backend/internal/files"
 	"github.com/yuxincs/loom/backend/internal/metrics"
 	"github.com/yuxincs/loom/backend/internal/settings"
+	"github.com/yuxincs/loom/backend/internal/workflow"
 )
 
 // Dependencies are fixed for the lifetime of an open library.
@@ -19,6 +20,7 @@ type Dependencies struct {
 	Files     *files.Store
 	Models    *settings.Manager
 	Metrics   *metrics.Recorder
+	Workflows *workflow.Store
 
 	WakeIndex       func()
 	WakeImages      func()

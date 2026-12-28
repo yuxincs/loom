@@ -6,8 +6,10 @@ expression: operations
   "addCollectionDocument": "PUT /api/v1/collections/{id}/documents/{documentId} (documentId!, id!)",
   "addDocument": "POST /api/v1/documents (Idempotency-Key)",
   "createCollection": "POST /api/v1/collections ()",
+  "createWorkflow": "POST /api/v1/workflows ()",
   "deleteCollection": "DELETE /api/v1/collections/{id} (id!)",
   "deleteDocument": "DELETE /api/v1/documents/{id} (id!)",
+  "deleteWorkflow": "DELETE /api/v1/workflows/{id} (id!)",
   "downloadDocument": "GET /api/v1/documents/{id}/file (Range, id!, revision, variant)",
   "editDocumentPages": "PUT /api/v1/documents/{id}/pages (id!)",
   "getDocument": "GET /api/v1/documents/{id} (id!)",
@@ -17,11 +19,14 @@ expression: operations
   "getThumbnail": "GET /api/v1/documents/{id}/thumbnail (id!, original, page, revision, width)",
   "listCollections": "GET /api/v1/collections ()",
   "listDocuments": "GET /api/v1/documents (collection, duplicates, ids, limit, offset, sort)",
+  "listWorkflows": "GET /api/v1/workflows ()",
   "mergeDocuments": "POST /api/v1/documents/merge (Idempotency-Key!)",
   "recordSearchLatency": "POST /api/v1/metrics/search ()",
   "removeCollectionDocument": "DELETE /api/v1/collections/{id}/documents/{documentId} (documentId!, id!)",
   "reprocessDocument": "POST /api/v1/documents/{id}/reprocess (id!, revision)",
+  "retryWorkflow": "POST /api/v1/workflows/{id}/retry (id!)",
   "searchDocuments": "POST /api/v1/documents/search ()",
   "updateCollection": "PUT /api/v1/collections/{id} (id!)",
-  "updateModelSettings": "PUT /api/v1/settings/models ()"
+  "updateModelSettings": "PUT /api/v1/settings/models ()",
+  "updateWorkflow": "PUT /api/v1/workflows/{id} (id!)"
 }

@@ -84,6 +84,9 @@ func (s *server) routes() *http.ServeMux {
 		"/documents/{id}/thumbnail":                {"GET": s.thumbnail},
 		"/documents/{id}/images/{imageId}":         {"GET": s.getImage},
 		"/settings/models":                         {"GET": s.getSettings, "PUT": s.setSettings},
+		"/workflows":                               {"GET": s.workflows, "POST": s.saveWorkflow},
+		"/workflows/{id}":                          {"PUT": s.saveWorkflow, "DELETE": s.deleteWorkflow},
+		"/workflows/{id}/retry":                    {"POST": s.retryWorkflow},
 		"/metrics":                                 {"GET": s.metrics},
 		"/metrics/search":                          {"POST": s.recordSearch},
 		"/collections":                             {"GET": s.collections, "POST": s.saveCollection},
@@ -102,7 +105,7 @@ func (s *server) routes() *http.ServeMux {
 				return
 			}
 			var limit int64 = 33 << 20
-			if path == "/settings/models" || path == "/documents/search" {
+			if path == "/settings/models" || path == "/documents/search" || strings.HasPrefix(path, "/workflows") {
 				limit = 64 << 10
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, limit)

@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"time"
 
 	api "github.com/yuxincs/loom/e2e/http"
 	"github.com/yuxincs/loom/e2e/internal/check"
@@ -19,6 +21,17 @@ import (
 type Object = check.Object
 
 const settingsPath = "/settings/models"
+
+// Limit the child lifetime if a regression accepts the invalid configuration.
+func rejectedStartup(cmd *exec.Cmd) string {
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	check.OK(cmd.Start())
+	timer := time.AfterFunc(5*time.Second, func() { _ = cmd.Process.Kill() })
+	defer timer.Stop()
+	check.That(cmd.Wait() != nil, "expected backend startup to fail")
+	return stderr.String()
+}
 
 func saveSettings(app *runner.Backend, body Object) Object {
 	saved := app.Send("PUT", settingsPath, body, 200)

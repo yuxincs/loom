@@ -143,6 +143,7 @@ h3 {
 }
 footer {
   margin: 0 16px;
+  flex-direction: column;
   padding: 12px 0;
   border-top: 1px solid var(--edge);
 }

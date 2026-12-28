@@ -16,6 +16,7 @@ the same HTTP contract.
 | Listeners, authentication and request handling | [httpapi](internal/httpapi) and [device](internal/device) |
 | Uploads, reads, edits, merges and deletion | [document](internal/document), [duplicates](internal/duplicates) and [collections](internal/collections) |
 | Durable jobs and OCR publication | [ingest](internal/ingest), [refresh](internal/refresh) and [processing](internal/processing) |
+| Workflow rules, event delivery and HTTP signing | [workflow](internal/workflow) and [webhook](internal/webhook) |
 | PDF and image handling, layout and page boundaries | [media](internal/media), [ocr](internal/ocr), [figure](internal/figure) and [pages](internal/pages) |
 | SQLite transactions and file ownership | [db](internal/db), [files](internal/files) and [images](internal/images) |
 | Text splitting, embedding storage and retrieval | [chunk](internal/chunk), [index](internal/index), [vector](internal/vector) and [search](internal/search) |
@@ -64,6 +65,94 @@ specification and examples, and `make test-http` for HTTP behavior with
 disposable local fixtures.
 The checks exercise old requests, mixed providers, credential isolation, crash
 recovery, embedding migration and exclusion of stale private docs.
+
+## Upload webhooks
+
+Core 4.1 adds workflows to the [client API](../api/core.json). A workflow
+associates a trigger with an action. The first trigger is `document.uploaded`
+and the first action sends an HTTP POST to a named webhook.
+
+### Configure destinations
+
+Set `LOOM_WEBHOOKS` to a JSON object in the server environment and restart
+Core. Each key is a destination alias of 1–64 ASCII letters, digits, dots,
+underscores or hyphens. Each value has a required `url` and an optional
+nonempty `secret` for signing. For example, this configuration allows one
+local receiver and one HTTPS receiver.
+
+```json
+{
+  "local": { "url": "http://127.0.0.1:8050/uploads" },
+  "archive": { "url": "https://hooks.example.org/loom" }
+}
+```
+
+Use HTTPS outside a literal loopback IP address. URLs with embedded username
+or password fields or fragments are rejected. Loom ignores proxy environment
+variables and never follows redirects. Keep the configuration in the server's
+private environment, especially if a URL contains a token. Use a separate
+signing secret for each receiver. Neither URLs nor secrets appear in SQLite
+or the client API. Every device with full library access can manage rules
+using the configured aliases.
+
+### Create a workflow
+
+Use **Workflows** in the web sidebar or send this request to the local server.
+
+```sh
+curl -X POST http://127.0.0.1:8020/api/v1/workflows \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Notify archive","trigger":"document.uploaded","action":{"type":"webhook","target":"archive"},"enabled":true}'
+```
+
+| Operation | Effect |
+| --- | --- |
+| `GET /api/v1/workflows` | Lists destination aliases and rules with availability, pending and failed counts, and last successful delivery. |
+| `POST /api/v1/workflows` | Creates a rule for future uploads. Each name and each trigger, action and destination combination must be unique. |
+| `PUT /api/v1/workflows/{id}` | Replaces the rule. Setting `enabled` to false holds pending deliveries and skips subsequent uploads until reenabled. |
+| `POST /api/v1/workflows/{id}/retry` | Reschedules failed deliveries for an enabled, available rule. No body is needed. |
+| `DELETE /api/v1/workflows/{id}` | Deletes the workflow and all its queued and failed deliveries. |
+
+A missing alias or a change to its URL makes a rule unavailable. New uploads
+skip the rule. Restoring the original URL resumes queued deliveries. Explicitly
+saving a rule with the new destination discards deliveries for the old one.
+Changing just the signing secret preserves the queue. Deleting a document
+also removes its deliveries. Requests already in flight may still arrive.
+
+### Receive an event
+
+Each enabled, available rule gets one durable delivery in the transaction
+that accepts a new multipart upload. Delivery begins after commit,
+independently of OCR and indexing. Each configured destination has its own
+worker so a slow receiver cannot delay the others. An example body follows.
+
+```json
+{
+  "id": "12345678-1234-4321-8321-123456789abc",
+  "type": "document.uploaded",
+  "occurred_at": "2026-01-05T14:03:00Z",
+  "workflow_id": 1,
+  "document": { "id": 42, "mime": "application/pdf", "pages": 3 }
+}
+```
+
+Treat delivery as **at least once**. Deduplicate on the event `id` before
+causing any side effect. Both `X-Loom-Delivery` and `Idempotency-Key` carry
+this ID. `X-Loom-Event` carries the event type. The JSON bytes and ID stay
+the same across restarts and manual retries.
+
+When a secret is configured, verify `X-Loom-Signature` before processing
+the message. It contains `sha256=` followed by the lowercase hexadecimal
+HMAC-SHA256 of the ASCII `X-Loom-Timestamp` header, a literal `.` and the
+unchanged body bytes, using the UTF-8 signing secret. Compare the MAC in
+constant time. The timestamp is Unix seconds for this attempt. A receiver
+can reject stale attempts independently of the original `occurred_at`.
+
+Return a 2xx status to acknowledge receipt. Each attempt has a 10-second
+timeout. Network errors, 408, 425, 429 and 5xx responses retry after 1 second,
+5 seconds, 30 seconds, 2 minutes and 10 minutes. Other responses and exhausted
+retries mark the delivery failed for manual retry. A successful acknowledgment
+removes the queued payload. A crash before that commit can repeat the request.
 
 ## Provider configuration
 

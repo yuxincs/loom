@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import DeletePopup from "./DeletePopup.jsx";
+import FormDialog from "./FormDialog.jsx";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
@@ -8,7 +9,6 @@ import {
   FolderSearch,
   LoaderCircle,
   Plus,
-  X,
 } from "lucide-react";
 import {
   addCollectionDocument,
@@ -111,52 +111,6 @@ export function CollectionNav({ query, selected, select, create }) {
   );
 }
 
-function CollectionDialog({ title, busy, close, submit, children }) {
-  const modal = useRef(null);
-  useEffect(() => {
-    const dialog = modal.current;
-    dialog.showModal();
-    dialog.querySelector("input")?.focus();
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      dialog.close();
-      document.body.style.overflow = overflow;
-    };
-  }, []);
-  return (
-    <dialog
-      className="form-dialog collection-dialog"
-      aria-label={title}
-      ref={modal}
-      onKeyDown={(e) => e.stopPropagation()}
-      onCancel={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (!busy) close();
-      }}
-      onClick={(e) => {
-        if (!busy && e.target === modal.current) close();
-      }}
-    >
-      <form onSubmit={submit}>
-        <header>
-          <h2>{title}</h2>
-          <button
-            type="button"
-            disabled={busy}
-            aria-label="Close"
-            onClick={close}
-          >
-            <X />
-          </button>
-        </header>
-        {children}
-      </form>
-    </dialog>
-  );
-}
-
 export function CollectionEditor({
   item,
   close,
@@ -198,7 +152,10 @@ export function CollectionEditor({
 
   const title = item ? "Edit collection" : "New collection";
   return (
-    <CollectionDialog {...{ title, busy, close, submit }}>
+    <FormDialog
+      className="collection-dialog"
+      {...{ title, busy, close, submit }}
+    >
       <label htmlFor="collection-name">Name</label>
       <input
         id="collection-name"
@@ -248,7 +205,7 @@ export function CollectionEditor({
           {item ? "Save" : addDocument ? "Create and add" : "Create"}
         </button>
       </div>
-    </CollectionDialog>
+    </FormDialog>
   );
 }
 
@@ -300,7 +257,11 @@ export function CollectionPicker({ doc, query }) {
         />
       )}
       {mode === "choose" && (
-        <CollectionDialog title="Collections" {...{ close, busy }}>
+        <FormDialog
+          className="collection-dialog"
+          title="Collections"
+          {...{ close, busy }}
+        >
           {query.error && (
             <button type="button" onClick={() => query.refetch()}>
               Retry loading collections
@@ -348,7 +309,7 @@ export function CollectionPicker({ doc, query }) {
               Done
             </button>
           </div>
-        </CollectionDialog>
+        </FormDialog>
       )}
     </>
   );

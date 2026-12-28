@@ -157,8 +157,9 @@ from 4B queues a resumable vector rebuild. Existing text remains searchable
 with BM25 throughout. To keep a 4B index, [retain the original model, identity
 and dimensions](backend/README.md#reusing-an-existing-index-with-another-provider).
 
-Other tables, including [OCR jobs](backend/internal/refresh/service.go) and
-[upload receipts](backend/internal/files/reservations.go), have separate startup checks
+Other tables, including [OCR jobs](backend/internal/refresh/service.go),
+[upload receipts](backend/internal/files/reservations.go) and
+[workflows](backend/internal/db/schema/workflows.sql), have separate startup checks
 for missing tables or columns. For a rollback, restore a consistent backup
 of the library directory. Changing `user_version` by hand cannot undo an
 upgrade or restore removed fields.
@@ -321,10 +322,35 @@ changes the selection or submitted title, or closes the dialog.
 Core records the pending original before writing it. Startup discards
 interrupted files only when their generated names are still pending and no
 document references them. One SQLite transaction creates the document,
-ingestion job and hashed upload receipt and clears the pending marker.
+ingestion job, hashed upload receipt and any matching workflow deliveries,
+then clears the pending marker.
 One document can have receipts from several devices. Replaying a duplicate
 also returns `upload_duplicate: true`. Deleting a document clears its ID in
 every receipt. The hashes remain for future retries.
+
+### Upload workflows
+
+Loom can send a webhook whenever a new file is uploaded. Workflows are off
+by default. Choose a receiver you trust and configure a name for it when
+starting the server. Replace the example URL with your receiver.
+
+```sh
+LOOM_WEBHOOKS='{"archive":{"url":"https://hooks.example.org/loom"}}' make run
+```
+
+In the web sidebar, open **Workflows → New workflow**. Enter a name, select
+**archive**, and click **Create**. Upload a new file, then reopen **Workflows**
+to see the last successful delivery or retry failures.
+
+Loom queues `document.uploaded` when it accepts the file. Delivery is independent
+of OCR. The event includes the document ID, MIME type and page count. File
+contents, OCR text, titles, filesystem paths and device credentials stay out of
+the request. Identical uploads, request replays, imports, edits, merges and
+reprocessing skip this trigger.
+
+The server keeps receiver URLs and optional signing keys private. See the
+[webhook contract](backend/README.md#upload-webhooks) for signing, retries
+and API configuration.
 
 ### Collections
 

@@ -241,6 +241,74 @@ struct RerankOverride: Codable, Equatable, Sendable {
     var score: String?
 }
 
+struct WebhookAction: Codable, Equatable, Sendable {
+    var type: String
+    var target: String
+}
+
+struct WorkflowInput: Codable, Equatable, Sendable {
+    var name: String
+    var trigger: String
+    var action: WebhookAction
+    var enabled: Bool
+}
+
+struct Workflow: Codable, Equatable, Sendable, Identifiable {
+    var id: Int64
+    var name: String
+    var trigger: String
+    var action: WebhookAction
+    var enabled: Bool
+    var available: Bool
+    var pending: Int
+    var failed: Int
+    var lastDeliveredAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case trigger
+        case action
+        case enabled
+        case available
+        case pending
+        case failed
+        case lastDeliveredAt = "last_delivered_at"
+    }
+}
+
+struct WorkflowList: Codable, Equatable, Sendable {
+    var webhookTargets: [String]
+    var workflows: [Workflow]
+
+    enum CodingKeys: String, CodingKey {
+        case webhookTargets = "webhook_targets"
+        case workflows
+    }
+}
+
+struct DocumentUploadedEventDocument: Codable, Equatable, Sendable, Identifiable {
+    var id: Int64
+    var mime: String
+    var pages: Int
+}
+
+struct DocumentUploadedEvent: Codable, Equatable, Sendable, Identifiable {
+    var id: String
+    var type: String
+    var occurredAt: String
+    var workflowId: Int64
+    var document: DocumentUploadedEventDocument
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case type
+        case occurredAt = "occurred_at"
+        case workflowId = "workflow_id"
+        case document
+    }
+}
+
 struct LatencyMetric: Codable, Equatable, Sendable {
     var name: String
     var count: Int
@@ -441,6 +509,43 @@ extension LoomAPI {
             body: .json(ModelOverrides(ocr: ocr, metadata: metadata, embedding: embedding, rerank: rerank))
         )
         return try decode(ModelSettings.self, from: data)
+    }
+
+    func listWorkflows() async throws -> WorkflowList {
+        let data = try await request("GET", path: "/api/v1/workflows")
+        return try decode(WorkflowList.self, from: data)
+    }
+
+    func createWorkflow(name: String, trigger: String, action: WebhookAction, enabled: Bool) async throws -> Workflow {
+        let data = try await request(
+            "POST",
+            path: "/api/v1/workflows",
+            body: .json(WorkflowInput(name: name, trigger: trigger, action: action, enabled: enabled))
+        )
+        return try decode(Workflow.self, from: data)
+    }
+
+    func updateWorkflow(
+        id: Int64,
+        name: String,
+        trigger: String,
+        action: WebhookAction,
+        enabled: Bool
+    ) async throws -> Workflow {
+        let data = try await request(
+            "PUT",
+            path: "/api/v1/workflows/\(id)",
+            body: .json(WorkflowInput(name: name, trigger: trigger, action: action, enabled: enabled))
+        )
+        return try decode(Workflow.self, from: data)
+    }
+
+    func deleteWorkflow(id: Int64) async throws {
+        _ = try await request("DELETE", path: "/api/v1/workflows/\(id)")
+    }
+
+    func retryWorkflow(id: Int64) async throws {
+        _ = try await request("POST", path: "/api/v1/workflows/\(id)/retry")
     }
 
     func getMetrics() async throws -> LatencySummary {

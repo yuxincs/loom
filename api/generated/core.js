@@ -129,6 +129,48 @@ export function updateModelSettings(params = {}, options = {}) {
   return request(updateModelSettingsUrl(params), {method: "PUT", headers: {"Content-Type": "application/json"}, body}, options);
 }
 
+export function listWorkflowsUrl(params = {}) {
+  return url("/api/v1/workflows", params, []);
+}
+
+export function listWorkflows(params = {}, options = {}) {
+  return request(listWorkflowsUrl(params), {method: "GET"}, options);
+}
+
+export function createWorkflowUrl(params = {}) {
+  return url("/api/v1/workflows", params, []);
+}
+
+export function createWorkflow(params = {}, options = {}) {
+  const body = JSON.stringify(Object.fromEntries(["name","trigger","action","enabled"].map(field => [field, params[field]])));
+  return request(createWorkflowUrl(params), {method: "POST", headers: {"Content-Type": "application/json"}, body}, options);
+}
+
+export function updateWorkflowUrl(params = {}) {
+  return url("/api/v1/workflows/{id}", params, []);
+}
+
+export function updateWorkflow(params = {}, options = {}) {
+  const body = JSON.stringify(Object.fromEntries(["name","trigger","action","enabled"].map(field => [field, params[field]])));
+  return request(updateWorkflowUrl(params), {method: "PUT", headers: {"Content-Type": "application/json"}, body}, options);
+}
+
+export function deleteWorkflowUrl(params = {}) {
+  return url("/api/v1/workflows/{id}", params, []);
+}
+
+export function deleteWorkflow(params = {}, options = {}) {
+  return request(deleteWorkflowUrl(params), {method: "DELETE"}, options);
+}
+
+export function retryWorkflowUrl(params = {}) {
+  return url("/api/v1/workflows/{id}/retry", params, []);
+}
+
+export function retryWorkflow(params = {}, options = {}) {
+  return request(retryWorkflowUrl(params), {method: "POST"}, options);
+}
+
 export function getMetricsUrl(params = {}) {
   return url("/api/v1/metrics", params, []);
 }

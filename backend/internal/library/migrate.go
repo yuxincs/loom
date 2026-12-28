@@ -29,6 +29,9 @@ func (l *Library) initialize() error {
 	if err := db.ExecAll(l.db, db.Schema("collections.sql")); err != nil {
 		return err
 	}
+	if err := l.Workflows.Init(os.Getenv("LOOM_WEBHOOKS")); err != nil {
+		return err
+	}
 	if dir := os.Getenv("LOOM_IMPORT"); dir != "" {
 		if err := l.importLibrary(dir); err != nil {
 			return err

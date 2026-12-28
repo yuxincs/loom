@@ -1,0 +1,106 @@
+.workflow-dialog > form > header h2,
+.workflow-dialog .delete-action {
+  margin-right: auto;
+}
+.workflow-dialog [role="status"],
+.workflow-empty {
+  color: #53645c;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.workflow-empty,
+.workflow-trigger {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.workflow-empty svg {
+  color: var(--accent);
+}
+.workflow-trigger {
+  justify-content: center;
+  flex-wrap: wrap;
+  background: #e7f3ef;
+  color: var(--accent);
+  border-radius: 8px;
+  padding: 12px 8px;
+  font-size: 13px;
+  font-weight: 550;
+}
+.workflow-dialog select {
+  appearance: auto;
+  margin-top: -7px;
+  padding: 11px 9px;
+  width: 100%;
+  border-radius: 8px;
+  border: 1px solid #ced8d4;
+}
+.workflow-list {
+  margin: -4px;
+  padding: 4px;
+  max-height: 56dvh;
+  overflow-y: auto;
+  list-style: none;
+}
+.workflow-list li + li {
+  border-top: 1px solid var(--edge);
+  margin-top: 14px;
+  padding-top: 14px;
+}
+.workflow-rule {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.workflow-rule > div {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.workflow-rule strong {
+  margin: 0 0 2px;
+}
+.workflow-toggle {
+  justify-self: start;
+  padding: 8px 4px;
+  font-size: 13px;
+  color: #54625e;
+}
+.workflow-toggle::before {
+  content: "";
+  border-radius: 20px;
+  width: 32px;
+  height: 18px;
+  background: radial-gradient(circle at 9px, white 6px, transparent 7px) #858f8b;
+}
+.workflow-toggle[aria-checked="true"]::before {
+  background: radial-gradient(circle at 23px, white 6px, transparent 7px)
+    var(--accent);
+}
+.workflow-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  color: #53645c;
+  font-size: 12px;
+}
+.workflow-status:not(:empty) {
+  margin-top: 6px;
+}
+.workflow-status button {
+  padding: 4px 0;
+  color: var(--accent);
+  font-weight: 550;
+}
+.workflow-dialog .workflow-warning {
+  color: #ab3524;
+}
+@media (max-width: 400px) {
+  .workflow-dialog form {
+    padding: 16px;
+  }
+  .workflow-rule {
+    gap: 4px;
+  }
+}

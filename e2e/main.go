@@ -269,7 +269,13 @@ func worker(name, root string) {
 			if name == "ios" {
 				dir = target
 			}
-			lib := runner.ForScenarios(root, dir, &suite)
+			var settings map[string]string
+			if name == "web" && suite.Diagnostics {
+				var closeHooks func()
+				settings, closeHooks = web.Webhooks()
+				defer closeHooks()
+			}
+			lib := runner.ForScenarios(root, dir, &suite, settings)
 			defer lib.Close()
 			switch name {
 			case "http":

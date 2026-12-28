@@ -30,11 +30,13 @@ import {
   Upload,
   LoaderCircle,
   Activity,
+  Workflow,
 } from "lucide-react";
 import "@fontsource-variable/inter/index.css";
 import "./style.css";
 
 import Metrics, { useSearchLatency } from "./Metrics.jsx";
+import Workflows from "./Workflows.jsx";
 import Uploads from "./Upload.jsx";
 import { activity } from "./processing.js";
 import { forgetReaders, rememberDetail } from "./readerCache.js";
@@ -157,6 +159,7 @@ function App() {
   );
   const collection = active?.id;
   const [metrics, showMetrics] = useState(false);
+  const [workflows, showWorkflows] = useState(false);
   const results = useRef(null);
   const box = useRef(null);
   useEffect(() => {
@@ -170,7 +173,7 @@ function App() {
   }, [input, q]);
   useEffect(() => {
     function keys(e) {
-      if (doc || uploading || metrics || editor || merging) return;
+      if (doc || uploading || metrics || workflows || editor || merging) return;
       if (
         (e.key === "/" && document.activeElement !== box.current) ||
         ((e.metaKey || e.ctrlKey) && e.key === "k")
@@ -186,7 +189,7 @@ function App() {
     }
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
-  }, [doc, uploading, metrics, editor, merging]);
+  }, [doc, uploading, metrics, workflows, editor, merging]);
   useEffect(() => {
     if (!draft) return;
     function protect(e) {
@@ -358,6 +361,16 @@ function App() {
           />
         </nav>
         <footer>
+          <button
+            aria-haspopup="dialog"
+            onClick={() => {
+              nav(false);
+              showWorkflows(true);
+            }}
+          >
+            <Workflow />
+            Workflows
+          </button>
           <button
             aria-haspopup="dialog"
             onClick={() => {
@@ -586,6 +599,7 @@ function App() {
         />
       )}
       {metrics && <Metrics close={() => showMetrics(false)} />}
+      {workflows && <Workflows close={() => showWorkflows(false)} />}
       <Uploads
         readerId={doc?.id}
         deletedIds={deletedIds}

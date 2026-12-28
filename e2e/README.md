@@ -156,6 +156,12 @@ on completion, failure or interruption. A [build helper](build.go) owns
 the shared backend executable. It removes its temporary directory when
 the launcher exits, even if the launcher was forcibly terminated.
 
+The [HTTP workflow checks](http/regressions/workflows.go) deliver signed
+events to a loopback receiver and restart a disposable server during delivery.
+The [browser checks](web/regressions/workflows.spec.ts) use temporary
+[webhook destinations](web/webhooks.go) to exercise the retry button with
+an actual failed delivery. The fixture build rejects remote webhook targets.
+
 | Adapter | Invocation | What `search` observes |
 | --- | --- | --- |
 | [HTTP](http/driver.go) | Go calls `Session.Perform` directly. | Leading two IDs and first snippet from the public API |

@@ -36,6 +36,7 @@ func Run(lib *runner.Library) {
 		{"recovery", recovery},
 		{"schema migrations", migrations},
 		{"collections", collections},
+		{"workflows", workflows},
 		{"mobile", mobile},
 	}
 	for _, test := range checks {

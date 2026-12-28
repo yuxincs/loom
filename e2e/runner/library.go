@@ -25,7 +25,7 @@ type Library struct {
 	Runtime *fixtures.Runtime
 }
 
-func newLibrary(root, directory string, docs []fixtures.Document, prepare func(*Library)) *Library {
+func newLibrary(root, directory string, docs []fixtures.Document, settings map[string]string, prepare func(*Library)) *Library {
 	lib := &Library{Root: root, Docs: docs, IDs: make(map[string]int64), Uploads: make(map[string]string), Runtime: fixtures.Start()}
 	ready := false
 	defer func() {
@@ -33,7 +33,7 @@ func newLibrary(root, directory string, docs []fixtures.Document, prepare func(*
 			lib.Close()
 		}
 	}()
-	lib.Backend = Start(filepath.Join(root, directory), lib.Runtime.URL)
+	lib.Backend = Configured(filepath.Join(root, directory), lib.Runtime.URL, settings)
 	prepare(lib)
 	ready = true
 	return lib
@@ -46,7 +46,7 @@ func (l *Library) Close() {
 
 // Populate the model replies and picker files only. Each client must perform
 // the actual uploads against its own initially empty library.
-func ForScenarios(root, directory string, suite *Suite) *Library {
+func ForScenarios(root, directory string, suite *Suite, settings map[string]string) *Library {
 	var docs []fixtures.Document
 	if len(suite.Sources) == 0 {
 		docs = fixtures.Generate()
@@ -55,7 +55,7 @@ func ForScenarios(root, directory string, suite *Suite) *Library {
 			docs = append(docs, s.Load())
 		}
 	}
-	return newLibrary(root, directory, docs, func(l *Library) {
+	return newLibrary(root, directory, docs, settings, func(l *Library) {
 		uploads := filepath.Join(root, "uploads")
 		check.OK(os.MkdirAll(uploads, 0700))
 		setup := suite.Scenarios[0]
@@ -82,7 +82,7 @@ func ForScenarios(root, directory string, suite *Suite) *Library {
 
 // Only HTTP-specific diagnostics may seed an independent library.
 func ForRegressions(root string) *Library {
-	return newLibrary(root, "regressions", fixtures.Generate(), func(l *Library) {
+	return newLibrary(root, "regressions", fixtures.Generate(), nil, func(l *Library) {
 		l.Fixtures(nil)
 		for _, doc := range l.Docs {
 			l.IDs[doc.Name] = l.Backend.Upload(doc)
@@ -122,6 +122,7 @@ func (l *Library) VerifyCorpus() {
 	slices.Sort(ids)
 	check.Expect(ids, slices.Sorted(maps.Values(l.IDs)), "corpus IDs")
 	check.Expect(b.JSON("/collections")["collections"], []any{}, "remaining collections")
+	check.Expect(b.JSON("/workflows")["workflows"], []any{}, "remaining workflows")
 	db := b.DB()
 	defer db.Close()
 	Until("storage cleanup", func() bool {
@@ -184,7 +185,7 @@ func (b *Backend) Audit() {
 	db := b.DB()
 	defer db.Close()
 	count := func(table string) int { return Scalar[int](db, "SELECT count(*) FROM "+table) }
-	for _, table := range []string{"pending_image_tasks", "ingest_jobs", "collection_jobs", "pragma_foreign_key_check"} {
+	for _, table := range []string{"pending_image_tasks", "ingest_jobs", "collection_jobs", "workflow_deliveries", "pragma_foreign_key_check"} {
 		check.That(count(table) == 0, "unexpected entries in %s", table)
 	}
 	check.That(count("document_fingerprints") == count("documents"), "missing document fingerprints")

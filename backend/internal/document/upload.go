@@ -119,6 +119,9 @@ func (s *Service) storeUpload(title string, data []byte, mime string, rec *recei
 		if err = rec.record(tx, id, false); err != nil {
 			return err
 		}
+		if err = s.deps.Workflows.EnqueueUpload(tx, id, mime, pages); err != nil {
+			return err
+		}
 		ok, err := db.Changed(tx.Exec("DELETE FROM pending_uploads WHERE name=?", name))
 		if err != nil {
 			return err
@@ -134,6 +137,7 @@ func (s *Service) storeUpload(title string, data []byte, mime string, rec *recei
 	}
 	if result.created {
 		s.deps.WakeIndex()
+		s.deps.Workflows.Wake()
 		s.deps.Files.Finish(result.id)
 	}
 	return result, nil

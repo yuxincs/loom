@@ -168,8 +168,7 @@ func firstDeviceUpload(app, tls *runner.Backend, phone api.Device, scan fixtures
 	return detail
 }
 
-// Incomplete TLS settings must fail before binding a listener. Limit the
-// child lifetime even if a regression incorrectly starts the service.
+// Incomplete TLS settings must fail before binding a listener.
 func checkDeviceConfiguration(root, inference string) {
 	cert := filepath.Join(root, "cert.pem")
 	for _, setting := range []string{"LOOM_HTTPS_BIND", "LOOM_TLS_CERT", "LOOM_TLS_KEY", "invalid-pem"} {
@@ -185,13 +184,8 @@ func checkDeviceConfiguration(root, inference string) {
 		default:
 			cmd.Env = append(cmd.Env, setting+"="+cert)
 		}
-		var stderr bytes.Buffer
-		cmd.Stderr = &stderr
-		check.OK(cmd.Start())
-		timer := time.AfterFunc(5*time.Second, func() { _ = cmd.Process.Kill() })
-		err := cmd.Wait()
-		timer.Stop()
-		check.That(err != nil && strings.Contains(stderr.String(), expected), "backend failed to reject %s: %s", setting, stderr.String())
+		stderr := rejectedStartup(cmd)
+		check.That(strings.Contains(stderr, expected), "backend failed to reject %s: %s", setting, stderr)
 	}
 }
 

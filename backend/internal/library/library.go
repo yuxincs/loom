@@ -20,6 +20,7 @@ import (
 	"github.com/yuxincs/loom/backend/internal/refresh"
 	"github.com/yuxincs/loom/backend/internal/settings"
 	"github.com/yuxincs/loom/backend/internal/worker"
+	"github.com/yuxincs/loom/backend/internal/workflow"
 )
 
 // Library coordinates operations that span multiple stores. SQL transactions
@@ -42,6 +43,7 @@ type Library struct {
 	Devices     *device.Store
 	Models      *settings.Manager
 	Refresh     *refresh.Service
+	Workflows   *workflow.Store
 }
 
 // Open sets up the stores without migrating the database or starting jobs.
@@ -72,10 +74,12 @@ func Open(ctx context.Context, dir string) (*Library, error) {
 		Metrics:     metrics.New(write, reads),
 		Devices:     device.New(write, reads),
 		Models:      models,
+		Workflows:   workflow.New(write, reads),
 	}
 	l.recognizer = processing.NewRecognizer(l.Images)
 	l.Documents = document.New(document.Dependencies{
 		Dir: dir, DB: write, Reads: reads, Root: root, Files: l.Files, Models: models, Metrics: l.Metrics,
+		Workflows: l.Workflows,
 		WakeIndex: l.wake.Notify, WakeImages: l.Images.Wake, WakeCollections: l.Collections.Wake,
 	})
 	l.Refresh = refresh.New(refresh.Dependencies{
@@ -105,6 +109,7 @@ func (l *Library) Start() error {
 	}
 	l.jobs.Go(func() { l.Images.Worker(l.root) })
 	l.jobs.Go(func() { l.Files.Worker(l.root) })
+	l.Workflows.Start(l.root, &l.jobs)
 	uploads := &ingest.Worker{
 		DB: l.db, Reads: l.reads, Models: l.Models, Images: l.Images, Files: l.Files, Refresh: l.Refresh,
 		Wake: l.wake, WakeCollections: l.Collections.Wake, Recognizer: l.recognizer, Metrics: l.Metrics,

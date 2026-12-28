@@ -3,7 +3,7 @@
   "info": {
     "title": "Loom Core",
     "description": "Manage and search documents under /api/v1. Send search terms only in the JSON body of POST /api/v1/documents/search. The HTTPS API requires a device bearer token on every request. The loopback HTTP listener also accepts requests without credentials for the local app. Both listeners reject invalid credentials and cross-site browser requests. Collections are optional. A collection with a description automatically gathers relevant documents.",
-    "version": "4.0.0"
+    "version": "4.1.0"
   },
   "security": [
     {
@@ -141,7 +141,7 @@
       "post": {
         "operationId": "addDocument",
         "summary": "Upload a PDF, PNG, or JPEG up to 32 MiB",
-        "description": "Identical bytes return the existing document with upload_duplicate set to true, regardless of filename, title or device. This keeps the existing title and skips OCR. Distinct files with matching OCR text are kept for review. With a key, retries return the same document ID and its current details even after a restart.",
+        "description": "Identical bytes return the existing document with upload_duplicate set to true, regardless of filename, title or device. This keeps the existing title and skips OCR. Distinct files with matching OCR text are kept for review. With a key, retries return the same document ID and its current details even after a restart. Only a newly committed upload triggers document.uploaded workflows. Delivery runs independently of OCR and the upload response.",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -1064,6 +1064,138 @@
         }
       }
     },
+    "/api/v1/workflows": {
+      "get": {
+        "operationId": "listWorkflows",
+        "summary": "List workflows, delivery status and configured webhook targets",
+        "description": "Targets are aliases defined on the server in LOOM_WEBHOOKS. URLs and signing secrets stay on the server.",
+        "responses": {
+          "200": {
+            "description": "Workflows and webhook target aliases for this library",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WorkflowList" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "post": {
+        "operationId": "createWorkflow",
+        "summary": "Create a workflow for future document uploads",
+        "description": "An enabled document.uploaded workflow queues a DocumentUploadedEvent when Loom commits a new upload, before OCR. Duplicate uploads, idempotent replays, imports, edits, merges and reprocessing skip this trigger. Receivers should deduplicate retries using the event ID.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/WorkflowInput" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Workflow created",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Workflow" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/InvalidWorkflow" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": { "$ref": "#/components/responses/WorkflowConflict" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/v1/workflows/{id}": {
+      "put": {
+        "operationId": "updateWorkflow",
+        "summary": "Replace a workflow or pause delivery",
+        "description": "Disabling a workflow pauses pending deliveries and skips new uploads. Reenabling resumes the queue. Changing targets discards existing pending and failed deliveries. If a target URL changes on the server, saving the workflow again binds it to the new URL and discards deliveries for the previous URL.",
+        "parameters": [
+          {
+            "in": "path", "name": "id", "required": true, "description": "Workflow ID",
+            "schema": { "type": "integer", "format": "int64", "minimum": 1 }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/WorkflowInput" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Workflow updated",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Workflow" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/InvalidWorkflow" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/WorkflowMissing" },
+          "409": { "$ref": "#/components/responses/WorkflowConflict" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "delete": {
+        "operationId": "deleteWorkflow",
+        "summary": "Remove a workflow and discard its pending and failed deliveries",
+        "parameters": [
+          {
+            "in": "path", "name": "id", "required": true, "description": "Workflow ID",
+            "schema": { "type": "integer", "format": "int64", "minimum": 1 }
+          }
+        ],
+        "responses": {
+          "204": { "description": "Workflow removed" },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/WorkflowMissing" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/v1/workflows/{id}/retry": {
+      "post": {
+        "operationId": "retryWorkflow",
+        "summary": "Requeue failed deliveries for a workflow",
+        "description": "Retries keep the original event IDs and payloads. The request returns before delivery.",
+        "parameters": [
+          {
+            "in": "path", "name": "id", "required": true, "description": "Workflow ID",
+            "schema": { "type": "integer", "format": "int64", "minimum": 1 }
+          }
+        ],
+        "responses": {
+          "204": { "description": "Failed deliveries requeued" },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/WorkflowMissing" },
+          "409": {
+            "description": "The workflow is disabled or its target is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
     "/api/v1/metrics": {
       "get": {
         "operationId": "getMetrics",
@@ -1875,6 +2007,104 @@
           }
         }
       },
+      "WebhookAction": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "target"],
+        "properties": {
+          "type": { "type": "string", "enum": ["webhook"] },
+          "target": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9._-]+$",
+            "description": "Use an alias from webhook_targets returned by listWorkflows."
+          }
+        }
+      },
+      "WorkflowInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "trigger", "action", "enabled"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Workflow name, unique in this library after trimming whitespace."
+          },
+          "trigger": { "type": "string", "enum": ["document.uploaded"] },
+          "action": { "$ref": "#/components/schemas/WebhookAction" },
+          "enabled": { "type": "boolean" }
+        },
+        "example": {
+          "name": "Notify archive",
+          "trigger": "document.uploaded",
+          "action": { "type": "webhook", "target": "archive" },
+          "enabled": true
+        }
+      },
+      "Workflow": {
+        "type": "object",
+        "required": ["id", "name", "trigger", "action", "enabled", "available", "pending", "failed", "last_delivered_at"],
+        "properties": {
+          "id": { "type": "integer", "format": "int64", "minimum": 1 },
+          "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "trigger": { "type": "string", "enum": ["document.uploaded"] },
+          "action": { "$ref": "#/components/schemas/WebhookAction" },
+          "enabled": { "type": "boolean" },
+          "available": {
+            "type": "boolean",
+            "description": "False if the target alias is missing or its configured URL has changed."
+          },
+          "pending": {
+            "type": "integer", "minimum": 0,
+            "description": "Deliveries awaiting completion, including paused deliveries and automatic retries."
+          },
+          "failed": {
+            "type": "integer", "minimum": 0,
+            "description": "Deliveries that require a manual retry."
+          },
+          "last_delivered_at": {
+            "type": "string", "format": "date-time", "nullable": true,
+            "description": "Time of the last successful delivery, or null before the first success."
+          }
+        }
+      },
+      "WorkflowList": {
+        "type": "object",
+        "required": ["webhook_targets", "workflows"],
+        "properties": {
+          "webhook_targets": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9._-]+$" }
+          },
+          "workflows": { "type": "array", "items": { "$ref": "#/components/schemas/Workflow" } }
+        }
+      },
+      "DocumentUploadedEvent": {
+        "type": "object",
+        "description": "Loom sends this JSON in an outbound POST to the configured webhook. X-Loom-Event contains the event type. X-Loom-Delivery and Idempotency-Key both contain the stable event ID. X-Loom-Timestamp contains Unix seconds for the attempt. When signing is enabled, X-Loom-Signature contains sha256= followed by the hexadecimal HMAC-SHA256 digest of the timestamp, a literal period and the exact request body bytes. A 2xx response acknowledges delivery.",
+        "required": ["id", "type", "occurred_at", "workflow_id", "document"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "type": { "type": "string", "enum": ["document.uploaded"] },
+          "occurred_at": { "type": "string", "format": "date-time" },
+          "workflow_id": { "type": "integer", "format": "int64", "minimum": 1 },
+          "document": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "mime", "pages"],
+            "properties": {
+              "id": { "type": "integer", "format": "int64", "minimum": 1 },
+              "mime": { "type": "string" },
+              "pages": { "type": "integer", "minimum": 1 }
+            }
+          }
+        }
+      },
       "LatencyMetric": {
         "type": "object",
         "required": [
@@ -2099,6 +2329,24 @@
               "$ref": "#/components/schemas/Error"
             }
           }
+        }
+      },
+      "InvalidWorkflow": {
+        "description": "Invalid workflow or unknown webhook target",
+        "content": {
+          "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+        }
+      },
+      "WorkflowMissing": {
+        "description": "Workflow not found",
+        "content": {
+          "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+        }
+      },
+      "WorkflowConflict": {
+        "description": "Another workflow uses this name or the same combination of trigger, action and target.",
+        "content": {
+          "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
         }
       },
       "CollectionMissing": {
