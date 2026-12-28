@@ -1,0 +1,26 @@
+version: "2"
+
+run:
+  modules-download-mode: readonly
+
+linters:
+  default: standard
+  enable:
+    - depguard
+  settings:
+    depguard:
+      rules:
+        loom:
+          deny:
+            - pkg: "unsafe$"
+              desc: First-party Go code must not import unsafe.
+  exclusions:
+    rules:
+      # Backend errors include messages returned verbatim to clients.
+      - linters: [staticcheck]
+        path: ^backend/
+        text: "^ST1005:"
+      # Deferred cleanup of readers and transactions is best effort.
+      # Writers must check Close before publishing their output.
+      - linters: [errcheck]
+        source: '^\s*defer [\w.]+\.(Close|Rollback)\(\)$'

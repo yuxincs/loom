@@ -30,6 +30,10 @@ and use only the synthetic responses provided by the driver.
 - Use the root Makefile for development commands. `make setup` installs
   dependencies, `make build` builds the Go server and web assets, and
   `make api` regenerates clients and public docs. Keep model downloads explicit.
+- Use `make fmt` to format Go and `make lint-go` to run the pinned
+  golangci-lint on both production and `loomfixtures` builds. Use
+  `make lint-fix` to apply automatic fixes and recheck both builds. Check file
+  close errors before publishing writes, even when cleanup is deferred.
 - Run `make test` from the repository root. The three clients run in parallel
   with independent temporary directories and servers. Keep each client's
   scenarios and regressions serial. All test targets invoke `go run ./e2e`.

@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := build
 
 .PHONY: help setup build backend release api frontend ios run dev models search-models
-.PHONY: check fmt lint lint-go typecheck check-api privacy clean
+.PHONY: check fmt lint lint-fix lint-go typecheck check-api privacy clean
 .PHONY: test e2e test-http test-web test-ios test-list test-search
 
 E2E := go run ./e2e
@@ -10,8 +10,9 @@ help: ## List commands
 	@awk -F ':[^#]*## ' '/^[a-z][a-z-]*:.*## / {printf "  make %-15s %s\n", $$1, $$2}' Makefile
 	@echo '  Pass driver options with ARGS, e.g. make test ARGS="--http --web --scenario find-hotel"'
 
-setup: ## Download Go modules and install locked npm dependencies
+setup: ## Install Go modules, golangci-lint and locked npm dependencies
 	go mod download
+	sh script/lint-go.sh --install
 	npm ci --prefix api
 	npm ci --prefix frontend
 	npm ci --prefix e2e/web
@@ -59,7 +60,10 @@ fmt: ## Format Go sources for all platforms and build modes
 
 lint: lint-go typecheck ## Check Go and TypeScript
 
-lint-go: ## Check formatting, imports and vet both Go build modes
+lint-fix: ## Apply automatic Go fixes, format sources and recheck both build modes
+	sh script/lint-go.sh --fix
+
+lint-go: ## Check formatting and run golangci-lint on both Go build modes
 	sh script/lint-go.sh
 
 typecheck: ## Type-check the Playwright adapter

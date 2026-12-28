@@ -827,9 +827,17 @@ report shows a row per scenario with results and timings for each target.
 Missing results and client failures fail the run. Total time includes cleanup.
 Use `/usr/bin/time -p make test` to include compilation.
 
-`make fmt` formats Go sources for all platforms, including the fixture build.
-`make check` runs Go linting for production and fixture builds, TypeScript
-checks, Go module verification, private API validation and both scenario
-lists. For intentional HTTP golden changes, run `INSTA_UPDATE=always make test-http`,
+`make lint-go` checks formatting across platforms and runs
+[golangci-lint](.golangci.yml) on all Go packages with and without the
+`loomfixtures` tag. This includes vet and a ban on direct `unsafe` imports.
+`make setup` and the first lint run install the version pinned in
+[`script/lint-go.sh`](script/lint-go.sh) under `.cache/tools/`. No global
+installation is required. Use `make fmt` to apply gofmt. Run `make lint-fix`
+to apply automatic Go fixes in both build modes, format the sources and
+rerun the Go checks. It exits with an error if any findings remain.
+
+`make lint` also type-checks the Playwright adapter. `make check` adds Go
+module verification, private API validation and both scenario lists.
+For intentional HTTP golden changes, run `INSTA_UPDATE=always make test-http`,
 review [the snapshots](e2e/http/regressions/snapshots/), then rerun with updates disabled.
 See [AGENTS.md](AGENTS.md) for the test policy.
