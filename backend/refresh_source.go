@@ -99,7 +99,7 @@ func (j refreshJob) load(ctx context.Context) (refreshSource, error) {
 		return refreshSource{}, err
 	}
 	header, err := io.ReadAll(io.LimitReader(f, 12))
-	f.Close()
+	_ = f.Close()
 	if err != nil {
 		return refreshSource{}, err
 	}
@@ -123,7 +123,7 @@ func (j refreshJob) load(ctx context.Context) (refreshSource, error) {
 		if err != nil {
 			return refreshSource{}, err
 		}
-		defer os.RemoveAll(dir)
+		defer removeScratchDir(dir)
 		png := filepath.Join(dir, "decoded.png")
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
@@ -160,7 +160,7 @@ func (j refreshJob) section(ctx context.Context, pages, start, end int) ([]byte,
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(dir)
+	defer removeScratchDir(dir)
 	out := filepath.Join(dir, "section.pdf")
 	if err = convertPDF(ctx, "merge", "-o", out, j.path, fmt.Sprintf("%d-%d", start+1, end)); err != nil {
 		return nil, err

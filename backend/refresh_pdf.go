@@ -160,7 +160,7 @@ func (a *app) recognizePDF(ctx context.Context, c *provider, j refreshJob, pages
 		}
 		if t.pages != start {
 			if out.Batch != nil {
-				out.Batch.Close()
+				_ = out.Batch.Close()
 			}
 			return nil, errors.New("noncontiguous PDF pages")
 		}

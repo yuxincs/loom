@@ -38,7 +38,7 @@ func validImageHash(hash string) bool {
 		return false
 	}
 	for _, c := range hash {
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+		if !strings.ContainsRune("0123456789abcdef", c) {
 			return false
 		}
 	}
@@ -70,7 +70,7 @@ func openManagedAt(parent int, name string, directory bool) (*os.File, error) {
 	if !directory {
 		info, err := f.Stat()
 		if err != nil || !info.Mode().IsRegular() {
-			f.Close()
+			_ = f.Close()
 			if err == nil {
 				err = errors.New("expected regular file")
 			}
@@ -135,7 +135,7 @@ func lockImageShard(root *os.File, prefix string) (*os.File, error) {
 		return nil, err
 	}
 	if err := unix.Flock(int(dir.Fd()), unix.LOCK_EX); err != nil {
-		dir.Close()
+		_ = dir.Close()
 		return nil, err
 	}
 	return dir, nil
@@ -184,8 +184,7 @@ func reserveImages(db *sql.DB, dir string, hashes []string) (*imageBatch, error)
 		if prefix := hash[:1]; b.locks[prefix] == nil {
 			f, err := lockImageShard(root, prefix)
 			if err != nil {
-				b.Close()
-				return nil, err
+				return nil, errors.Join(err, b.Close())
 			}
 			b.locks[prefix] = f
 		}
@@ -204,8 +203,7 @@ func reserveImages(db *sql.DB, dir string, hashes []string) (*imageBatch, error)
 		return nil
 	})
 	if err != nil {
-		b.Close()
-		return nil, err
+		return nil, errors.Join(err, b.Close())
 	}
 	return b, nil
 }
@@ -262,11 +260,10 @@ func (b *imageBatch) put(db *sql.DB, hash string, png []byte) error {
 		return err
 	}
 	file := os.NewFile(uintptr(out), name)
-	defer file.Close()
-	if _, err := file.Write(png); err != nil {
-		return err
+	if _, err = file.Write(png); err == nil {
+		err = file.Sync()
 	}
-	if err := file.Sync(); err != nil {
+	if err = errors.Join(err, file.Close()); err != nil {
 		return err
 	}
 	return dir.Sync()

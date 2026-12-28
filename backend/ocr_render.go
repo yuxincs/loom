@@ -151,7 +151,7 @@ func readScan(ctx context.Context, data []byte, pdf bool, pages int, process fun
 			err = ctx.Err()
 		}
 		cancel()
-		cmd.Wait()
+		_ = cmd.Wait()
 		return err
 	}
 	if err = cmd.Wait(); err != nil {

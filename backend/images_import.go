@@ -88,7 +88,7 @@ func recoveredImages(plan imagePlan, dir *os.File) ([]recoveredImage, error) {
 				return nil, err
 			}
 			data, err := io.ReadAll(f)
-			f.Close()
+			_ = f.Close()
 			if err != nil {
 				return nil, err
 			}
@@ -247,7 +247,7 @@ func (a *app) importDocumentImages(plan imagePlan, originals, crops *os.File) (i
 	if err != nil {
 		return 0, err
 	}
-	f.Close()
+	_ = f.Close()
 	hashes := make([]string, len(files))
 	for i, d := range files {
 		hashes[i] = d.SHA256

@@ -257,7 +257,7 @@ func readRegionText(ctx context.Context, c *provider, crop scanCrop, fallback bo
 		out, truncated, err := c.recognizeRegion(ctx, data, prompt, regionTokens, false)
 		if err == nil && !truncated {
 			text := strings.TrimSpace(out)
-			if text == "" && !(fallback && s.depth == 0) {
+			if text == "" && (!fallback || s.depth != 0) {
 				return "", errors.New("empty OCR region")
 			}
 			blocks = append(blocks, text)

@@ -105,7 +105,7 @@ func (e endpoint) send(ctx context.Context, path, contentType string, body io.Re
 		return nil, providerTransferError(ctx, err, "request")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		return nil, &providerError{kind: "status", status: resp.StatusCode}
 	}
 	return resp, nil

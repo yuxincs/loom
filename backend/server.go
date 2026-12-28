@@ -46,7 +46,8 @@ func writeJSON(w http.ResponseWriter, status int, v any) error {
 
 func decodeJSON(r *http.Request, v any, strict bool) error {
 	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || media != "application/json" && !(strings.HasPrefix(media, "application/") && strings.HasSuffix(media, "+json")) {
+	isJSON := media == "application/json" || strings.HasPrefix(media, "application/") && strings.HasSuffix(media, "+json")
+	if err != nil || !isJSON {
 		return errors.New("Expected JSON")
 	}
 	d := json.NewDecoder(r.Body)
@@ -196,7 +197,7 @@ func (a *app) handler(api http.Handler, local bool) http.Handler {
 			deadline, _ := ctx.Deadline()
 			controller := http.NewResponseController(w)
 			if controller.SetReadDeadline(deadline) == nil {
-				defer controller.SetReadDeadline(time.Time{})
+				defer func() { _ = controller.SetReadDeadline(time.Time{}) }()
 			}
 			r = r.WithContext(ctx)
 		}
@@ -269,10 +270,10 @@ type listeners struct {
 
 func (l listeners) close() {
 	if l.local != nil {
-		l.local.Close()
+		_ = l.local.Close()
 	}
 	if l.mobile != nil {
-		l.mobile.Close()
+		_ = l.mobile.Close()
 	}
 }
 
@@ -353,7 +354,7 @@ func (a *app) serve(ctx context.Context, l listeners) error {
 	defer cancel()
 	for _, s := range servers {
 		if s.Shutdown(shutdown) != nil {
-			s.Close()
+			_ = s.Close()
 		}
 	}
 	return err

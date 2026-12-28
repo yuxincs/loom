@@ -24,7 +24,7 @@ func openRefreshPipe(dir string, flags int) (*os.File, error) {
 	}
 	info, err := f.Stat()
 	if err != nil || info.Mode()&os.ModeNamedPipe == 0 {
-		f.Close()
+		_ = f.Close()
 		return nil, errors.New("Invalid refresh pipe")
 	}
 	return f, nil
@@ -69,16 +69,13 @@ func (a *app) startRefresh(ctx context.Context, jobs *sync.WaitGroup) error {
 	}
 	writer, err := openRefreshPipe(a.dir, os.O_WRONLY)
 	if err != nil {
-		reader.Close()
-		return err
+		return errors.Join(err, reader.Close())
 	}
 	// Opening the reader has to be nonblocking until the writer exists.
 	// Darwin does not put named pipes in Go's network poller. Switch back
 	// to a blocking read and write a wake byte to stop it on shutdown.
 	if err := unix.SetNonblock(int(reader.Fd()), false); err != nil {
-		reader.Close()
-		writer.Close()
-		return err
+		return errors.Join(err, reader.Close(), writer.Close())
 	}
 	jobs.Go(func() {
 		defer reader.Close()
@@ -132,7 +129,7 @@ func (a *app) waitForLock(ctx context.Context, name string) (*os.File, error) {
 		select {
 		case done <- err:
 		case <-ctx.Done():
-			f.Close()
+			_ = f.Close()
 		}
 	}()
 	select {
@@ -140,7 +137,7 @@ func (a *app) waitForLock(ctx context.Context, name string) (*os.File, error) {
 		return nil, ctx.Err()
 	case err = <-done:
 		if err != nil {
-			f.Close()
+			_ = f.Close()
 			return nil, err
 		}
 		return f, nil
@@ -154,8 +151,7 @@ func (a *app) refreshCommand(ctx context.Context, action string) error {
 	}
 	watch, err := a.waitForLock(ctx, "refresh.watch")
 	if err != nil {
-		writer.Close()
-		return err
+		return errors.Join(err, writer.Close())
 	}
 	defer watch.Close()
 	defer writer.Close()
@@ -170,7 +166,9 @@ func (a *app) afterWriter(ctx context.Context, resume bool, override *provider) 
 	if err != nil {
 		return err
 	}
-	watch.Close()
+	if err := watch.Close(); err != nil {
+		return err
+	}
 	notify(a.wake)
 	notify(a.imageCleanup)
 	job, err := a.nextRefresh(!resume)

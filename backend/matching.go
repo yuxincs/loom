@@ -54,7 +54,7 @@ func (a *app) nextMatches(ctx context.Context, after int64) (*matchBatch, error)
 				var ordinal int
 				var input string
 				if err = rows.Scan(&ordinal, &input); err != nil {
-					rows.Close()
+					_ = rows.Close()
 					return err
 				}
 				if len(batch.inputs) == matchBatchSize {
@@ -63,7 +63,9 @@ func (a *app) nextMatches(ctx context.Context, after int64) (*matchBatch, error)
 				}
 				batch.inputs = append(batch.inputs, input)
 			}
-			rows.Close()
+			if err = rows.Close(); err != nil {
+				return err
+			}
 			if err = rows.Err(); err != nil {
 				return err
 			}

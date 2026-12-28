@@ -62,6 +62,12 @@ func removeManagedFile(path string) error {
 	return err
 }
 
+func removeScratchDir(dir string) {
+	if err := os.RemoveAll(dir); err != nil {
+		log.Print("Could not remove temporary document files")
+	}
+}
+
 func modifiedLink(dir, source string) string {
 	relative, err := filepath.Rel(dir, source)
 	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
@@ -153,7 +159,7 @@ func readFileTask(q dbtx, id int64) (*fileTask, error) {
 	return t, err
 }
 
-func (t *fileTask) prepare(dir, temp, rev string) error {
+func (t *fileTask) prepare(dir, temp, rev string) (err error) {
 	if !corrected(t.corrections) {
 		if t.edited {
 			return os.Link(t.path, temp)
@@ -174,7 +180,7 @@ func (t *fileTask) prepare(dir, temp, rev string) error {
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	defer func() { err = errors.Join(err, file.Close()) }()
 	if err := renderModified(t.path, file, *t.mime, *t.corrections); err != nil {
 		return err
 	}
@@ -319,7 +325,7 @@ func (a *app) openModified(id int64, source, mime string, corrections *string) (
 		AND NOT EXISTS(SELECT 1 FROM pending_files WHERE document_id=?1)`, id, source, corrections, name)
 	if err != nil || !current {
 		if f != nil {
-			f.Close()
+			_ = f.Close()
 		}
 		if err == nil {
 			err = stale()

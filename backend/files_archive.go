@@ -41,7 +41,7 @@ func (a *app) adoptOriginals() error {
 		for rows.Next() {
 			var s archiveSource
 			if err := rows.Scan(&s.id, &s.path, &s.mime, &s.edited); err != nil {
-				rows.Close()
+				_ = rows.Close()
 				return err
 			}
 			batch = append(batch, s)
@@ -103,7 +103,7 @@ func (a *app) archiveOriginal(s archiveSource, owned bool) (err error) {
 	}
 	defer func() {
 		if err != nil {
-			out.Close()
+			_ = out.Close()
 			err = errors.Join(err, a.discardUpload(name))
 		}
 	}()

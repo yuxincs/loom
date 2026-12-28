@@ -36,7 +36,7 @@ func (a *app) initDuplicates() error {
 		for rows.Next() {
 			var path string
 			if err = rows.Scan(&after, &path); err != nil {
-				rows.Close()
+				_ = rows.Close()
 				return err
 			}
 			hash, e := fingerprint(path)
@@ -45,7 +45,9 @@ func (a *app) initDuplicates() error {
 			}
 			batch[after] = hash
 		}
-		rows.Close()
+		if err = rows.Close(); err != nil {
+			return err
+		}
 		if err = rows.Err(); err != nil || len(batch) == 0 {
 			return err
 		}
@@ -172,7 +174,7 @@ func textFingerprint(pages int, markdown string) []byte {
 	hash.Write(binary.BigEndian.AppendUint32(nil, uint32(pages)))
 	lower := cases.Lower(language.Und)
 	for word := range strings.FieldsSeq(visible.String()) {
-		io.WriteString(hash, lower.String(word))
+		hash.Write([]byte(lower.String(word)))
 		hash.Write([]byte{' '})
 	}
 	return hash.Sum(nil)

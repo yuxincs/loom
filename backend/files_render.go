@@ -55,7 +55,7 @@ func decodeManagedHEIC(source string, tilt float64) (*image.RGBA, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(dir)
+	defer removeScratchDir(dir)
 	path := filepath.Join(dir, "decoded.png")
 	if err := exec.Command("/usr/bin/sips", "-s", "format", "png", source, "--out", path).Run(); err != nil {
 		return nil, err

@@ -178,7 +178,9 @@ func uploadKey(h http.Header) (*[sha256.Size]byte, error) {
 		return nil, bad("Invalid Idempotency-Key")
 	}
 	for _, b := range fields[0] {
-		if !(b >= 'A' && b <= 'Z' || b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || strings.ContainsRune("._~-", b)) {
+		letter := b >= 'A' && b <= 'Z' || b >= 'a' && b <= 'z'
+		digit := b >= '0' && b <= '9'
+		if !letter && !digit && !strings.ContainsRune("._~-", b) {
 			return nil, bad("Invalid Idempotency-Key")
 		}
 	}
@@ -315,7 +317,7 @@ func (a *app) upload(w http.ResponseWriter, r *http.Request) error {
 	if key != nil {
 		payload := sha256.New()
 		payload.Write(binary.BigEndian.AppendUint64(nil, uint64(len(title))))
-		io.WriteString(payload, title)
+		payload.Write([]byte(title))
 		payload.Write(data)
 		rec = &receipt{device: deviceID(r), key: *key}
 		copy(rec.payload[:], payload.Sum(nil))
@@ -372,8 +374,7 @@ func (a *app) storeUpload(title string, data []byte, mime string, rec *receipt, 
 		}
 	}()
 	if _, err = f.Write(data); err != nil {
-		f.Close()
-		return nil, err
+		return nil, errors.Join(err, f.Close())
 	}
 	if err = syncUpload(path, f); err != nil {
 		return nil, err

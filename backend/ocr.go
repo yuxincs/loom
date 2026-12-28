@@ -53,7 +53,7 @@ func (a *app) recognize(ctx context.Context, c *provider, data []byte, pages int
 	}
 	if err != nil {
 		if out.Batch != nil {
-			out.Batch.Close()
+			err = errors.Join(err, out.Batch.Close())
 			notify(a.imageCleanup)
 		}
 		return nil, err
@@ -73,7 +73,7 @@ type extraction struct {
 
 func (e *extraction) close() {
 	if e.spool != nil {
-		e.spool.Close()
+		_ = e.spool.Close()
 	}
 }
 

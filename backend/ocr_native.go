@@ -24,13 +24,13 @@ type ocrEngine struct {
 
 func (e *ocrEngine) close() {
 	if e.orientation != nil {
-		e.orientation.Close()
+		_ = e.orientation.Close()
 	}
 	if e.layout != nil {
-		e.layout.Close()
+		_ = e.layout.Close()
 	}
 	if ort.IsInitialized() {
-		ort.Shutdown()
+		_ = ort.Shutdown()
 	}
 }
 
@@ -89,8 +89,7 @@ func (e *ocrEngine) load() error {
 	}
 	second, err := loadSession(layout, 3)
 	if err != nil {
-		first.Close()
-		return err
+		return errors.Join(err, first.Close())
 	}
 	e.orientation, e.layout = first, second
 	return nil
@@ -189,7 +188,7 @@ func predictScan(ctx context.Context, session *ort.Session, inputs ...modelInput
 		v := output[field.Name]
 		if v == nil {
 			for _, t := range output {
-				t.Close()
+				_ = t.Close()
 			}
 			return nil, errors.New("missing ONNX output")
 		}
@@ -200,6 +199,6 @@ func predictScan(ctx context.Context, session *ort.Session, inputs ...modelInput
 
 func closeTensors(outputs []*ort.Tensor) {
 	for _, tensor := range outputs {
-		tensor.Close()
+		_ = tensor.Close()
 	}
 }

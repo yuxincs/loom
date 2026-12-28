@@ -43,14 +43,16 @@ func fileName(title, sourceMIME, output string) string {
 	}, title)
 	stem := strings.TrimFunc(clean, fileTrim)
 	ext := fileSuffix(output)
+	sourceExt := fileSuffix(sourceMIME)
 	for {
 		i := strings.LastIndexByte(stem, '.')
 		if i < 0 {
 			break
 		}
 		tail := strings.ToLower(stem[i+1:])
-		if tail != ext && tail != fileSuffix(sourceMIME) && !(ext == "jpg" && tail == "jpeg") &&
-			!((sourceMIME == "image/heic" || sourceMIME == "image/heif") && (tail == "heic" || tail == "heif")) {
+		jpeg := ext == "jpg" && tail == "jpeg"
+		heif := (sourceExt == "heic" || sourceExt == "heif") && (tail == "heic" || tail == "heif")
+		if tail != ext && tail != sourceExt && !jpeg && !heif {
 			break
 		}
 		stem = strings.TrimFunc(stem[:i], fileTrim)

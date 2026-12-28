@@ -112,7 +112,8 @@ func loadFigurePage(path string, g imageGeometry) (*image.RGBA, error) {
 		}
 		return onWhite(im), nil
 	}
-	if g.Page != 1 || !(bytes.HasPrefix(sig[:], []byte("\x89PNG")) || bytes.HasPrefix(sig[:], []byte("\xff\xd8\xff"))) {
+	isImage := bytes.HasPrefix(sig[:], []byte("\x89PNG")) || bytes.HasPrefix(sig[:], []byte("\xff\xd8\xff"))
+	if g.Page != 1 || !isImage {
 		return nil, missing()
 	}
 	return decodeScanImage(f, 0)

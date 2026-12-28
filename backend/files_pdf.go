@@ -13,15 +13,11 @@ import (
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 )
 
-func init() {
-	// Disable implicit reads and writes to the service account's home directory.
-	api.DisableConfigDir()
-}
-
 // Rotate PDF pages without rasterizing text, fonts, links or vector artwork.
 func correctPDF(src io.ReadSeeker, dst io.Writer, raw string) (err error) {
 	defer fault.Catch(&err)
 	ctx := context.Background()
+	// Never read or write configuration in the service account's home directory.
 	cfg := model.NewStatelessConfiguration()
 	cfg.Offline = true
 	cfg.Cmd = model.ROTATE
