@@ -100,21 +100,20 @@ The Swift models and endpoint methods in
 [`Core.generated.swift`](Loom/Networking/Core.generated.swift) are generated
 from [`api/core.json`](../api/core.json). The generated source is included
 so ordinary Xcode builds need no Node installation. After contract changes,
-run `npm ci --prefix api` and `npm run build --prefix api` from the repository
-root to regenerate both clients and the API site.
+run `make api` from the repository root to regenerate both clients and
+the API site. Run `make setup` once for the development dependencies.
 
 For an unsigned device build and the end-to-end UI checks, run the following
 from the repository root with Xcode selected.
 
 ```sh
-xcodebuild -project ios/Loom.xcodeproj -scheme Loom -configuration Release \
-  -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
-go run ./e2e --ios
+make ios
+make test-ios
 ```
 
 The UI checks require the [backend test prerequisites](../README.md#development)
 and an installed iOS simulator runtime for iPhone 17 Pro and 11-inch iPad Air
-(M3). Run `go run ./e2e --ios --scenario find-hotel` for just the initial
+(M3). Run `make test-ios ARGS="--scenario find-hotel"` for just the initial
 uploads and hotel search on both device sizes.
 
 The [Go runner](../e2e/ios/ios.go) creates one disposable simulator at a time

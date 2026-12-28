@@ -61,20 +61,22 @@ ordinary journey. Setup has its own row in the report.
 ## Run the suite
 
 Use the [setup instructions](../README.md#verification) and run from the
-repository root.
+repository root. `make test` invokes `go run ./e2e`. Pass options to the
+driver with `ARGS`. For multiple clients, put their flags in one invocation
+so the Go driver can build once and coordinate the workers.
 
 | Command | What runs |
 | --- | --- |
-| `go run ./e2e --list` | Validate and list the scenarios without starting any clients |
-| `go run ./e2e --scenario upload-library` | Just the upload steps on all clients |
-| `go run ./e2e --scenario find-hotel` | Upload setup followed by the hotel scenario on all clients |
-| `go run ./e2e --scenario find-hotel --scenario file-receipt --http --web` | Two scenarios on HTTP and Chrome |
-| `go run ./e2e --scenarios-only` | Every shared scenario on all clients |
-| `go run ./e2e` | All shared scenarios and the additional platform and protocol checks |
-| `go run ./e2e --search-corpus --list` | Validate the separate search corpus and list its groups |
-| `go run ./e2e --search-corpus --http` | Upload every search document and run all labeled queries via HTTP |
-| `go run ./e2e --search-corpus --scenario fieldwork` | Upload the entire search corpus and run the fieldwork queries on all clients |
-| `go run ./e2e --strict-ranking --http` | Require ideal final results for all labeled queries via HTTP |
+| `make test-list` | Validate and list the scenarios without starting any clients |
+| `make test ARGS="--scenario upload-library"` | Just the upload steps on all clients |
+| `make test ARGS="--scenario find-hotel"` | Upload setup followed by the hotel scenario on all clients |
+| `make test ARGS="--http --web --scenario find-hotel --scenario file-receipt"` | Two scenarios on HTTP and Chrome |
+| `make test ARGS=--scenarios-only` | Every shared scenario on all clients |
+| `make test` | All shared scenarios and the additional platform and protocol checks |
+| `make test-search ARGS=--list` | Validate the separate search corpus and list its groups |
+| `make test-search ARGS=--http` | Upload every search document and run all labeled queries via HTTP |
+| `make test-search ARGS="--scenario fieldwork"` | Upload the entire search corpus and run the fieldwork queries on all clients |
+| `make test-http ARGS=--strict-ranking` | Require ideal final results for all labeled queries via HTTP |
 
 Use `--http`, `--web` and `--ios` in any combination. The iOS driver runs on
 both device sizes. The report has one row per selected scenario and a column
@@ -196,9 +198,9 @@ compatibility. After an intentional change, update the snapshots, inspect
 the diff and rerun with updates disabled.
 
 ```sh
-INSTA_UPDATE=always go run ./e2e --http
+INSTA_UPDATE=always make test-http
 git diff -- e2e/http/regressions/snapshots
-INSTA_UPDATE=no go run ./e2e --http
+INSTA_UPDATE=no make test-http
 ```
 
 ## Extend coverage

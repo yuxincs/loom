@@ -37,9 +37,9 @@ file. Publication is controlled separately. [The public build](../api/public.mjs
 accepts only local references and public `/api/v1/` paths in `core.json`. The web
 server allowlists public docs assets. Neither listener provides a model API.
 
-Run `npm --prefix api run build` for public docs and clients,
-`npm --prefix api run check:private` for the private specification and examples,
-and `go run ./e2e --http` for HTTP behavior with disposable local fixtures.
+Run `make api` for public docs and clients, `make check-api` for the private
+specification and examples, and `make test-http` for HTTP behavior with
+disposable local fixtures.
 The checks exercise old requests, mixed providers, credential isolation, crash
 recovery, embedding migration and exclusion of stale private docs.
 
@@ -143,7 +143,7 @@ the old provider to time out.
 
 Use [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)
 for MiniCPM, Qwen3-Embedding-0.6B and BGE. Run
-`sh backend/fetch-models.sh --search` once to install or verify just the
+`make search-models` once to install or verify just the
 two search GGUFs, both Q8_0. Install MiniCPM and its projector separately.
 Adjust their file names to match your installation. Start each server
 in its own terminal.
@@ -263,8 +263,8 @@ must continue using that server until migrated.
 1. Keep the legacy root and override one role at a time with its new `*_URL`.
    An override always uses the standard protocol. Set `LOOM_METADATA_MODEL`
    with `LOOM_METADATA_URL` to supersede the title included by legacy OCR.
-2. Before switching OCR, run `sh backend/fetch-models.sh` and
-   `sh backend/fetch-runtime.sh` for [local scan processing](#scan-processing).
+2. Before switching OCR, run `make models` for
+   [local scan processing](#scan-processing).
    Check model identity and vector width before changing embeddings.
 3. After all roles have moved, remove `LOOM_AI_URL`. If both shared variables
    exist, `LOOM_INFERENCE_URL` wins. Restart Loom with the same `LOOM_DATA`.
@@ -334,11 +334,11 @@ whole library while the new vectors arrive.
 
 ## Scan processing
 
-`sh backend/fetch-models.sh` verifies the SHA-256 pins in [models.lock](models.lock)
-and installs PP-LCNet and PP-DocLayoutV4 in `models/`. Use `LOOM_MODELS` to
-override that directory at setup and runtime. Inference weights live on the
-providers. Run `sh backend/fetch-runtime.sh` to install the SHA-256 verified
-CPU runtime from [runtime.lock](runtime.lock) in `models/lib/`. The script
+`make models` verifies the SHA-256 pins in [models.lock](models.lock) and
+[runtime.lock](runtime.lock), then installs PP-LCNet and PP-DocLayoutV4 in
+`models/` and the CPU runtime in `models/lib/`. Use `LOOM_MODELS` to override
+that directory at setup and runtime. Other model weights live on the
+providers. The [runtime installer](fetch-runtime.sh)
 supports Apple Silicon and Linux on amd64 or arm64. To use your own compatible
 shared library, set `LOOM_ONNXRUNTIME` to its path. The backend uses the
 Microsoft Go bindings with cgo and opens both local sessions on first use.

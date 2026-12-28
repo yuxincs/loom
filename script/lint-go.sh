@@ -3,11 +3,20 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-unformatted=$(find backend e2e \
-    \( -name node_modules -o -name target -o -name dist -o -name bin \) -prune -o \
-    -type f -name '*.go' -exec gofmt -l {} +)
+format_loom_go() {
+    find backend e2e \
+        \( -name node_modules -o -name target -o -name dist -o -name bin \) -prune -o \
+        -type f -name '*.go' -exec gofmt "$@" {} +
+}
+case "${1:-}" in
+    --format) format_loom_go -w; exit ;;
+    '') ;;
+    *) echo "usage: sh script/lint-go.sh [--format]" >&2; exit 2 ;;
+esac
+
+unformatted=$(format_loom_go -l)
 if [ -n "$unformatted" ]; then
-    printf 'Run gofmt on:\n%s\n' "$unformatted" >&2
+    printf 'Run make fmt to format these files:\n%s\n' "$unformatted" >&2
     exit 1
 fi
 

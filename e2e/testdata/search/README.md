@@ -29,10 +29,10 @@ and facts buried in later pages or table rows. Six searches need two results.
 Follow the [setup instructions](../../../README.md#verification) for your client.
 
 ```sh
-go run ./e2e --search-corpus --list
-go run ./e2e --search-corpus --http
-go run ./e2e --search-corpus --scenario household --web
-go run ./e2e --search-corpus
+make test-search ARGS=--list
+make test-search ARGS=--http
+make test-search ARGS="--web --scenario household"
+make test-search
 ```
 
 The first command checks all files, page counts, citations and case references
@@ -41,8 +41,8 @@ client uploads the same 24 originals through its normal upload flow, even if
 you select just one group. This keeps competing documents in the index. The
 runner checks the stored originals, OCR, page ranges and indexing before
 sending queries. This suite runs separately from the five-document workflows
-and platform regressions in `go run ./e2e`. For a quick check with that smaller
-library, `go run ./e2e --scenario refine-search` finds two bills for the same
+and platform regressions in `make test`. For a quick check with that smaller
+library, `make test ARGS="--scenario refine-search"` finds two bills for the same
 account and then narrows the results to each bill in turn.
 
 ## Interpret the results
@@ -65,7 +65,7 @@ accuracy or production model quality requires a separate model evaluation.
   order. Every nonideal final result is listed by case ID.
 
 A normal run can pass with final ranking misses. Run
-`go run ./e2e --strict-ranking --http` to require an ideal final result for
+`make test-http ARGS=--strict-ranking` to require an ideal final result for
 every case. This implies `--search-corpus` and reports the misses together.
 The word-overlap fixture can miss relevant documents, so this command can
 exit with a failure even when the client applied every score correctly.

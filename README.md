@@ -18,37 +18,37 @@ compatibility guide](backend/README.md) for what each service receives.
 
 ## Development
 
-Install Go 1.26 or later, a C compiler for the ONNX Runtime bindings, Node
-with npm, Poppler (`pdfinfo`, `pdftocairo` and `pdftoppm`) and MuPDF
+Install GNU Make, Go 1.26 or later, a C compiler for the ONNX Runtime bindings,
+Node with npm, Poppler (`pdfinfo`, `pdftocairo` and `pdftoppm`) and MuPDF
 (`mutool`). On macOS use the Xcode command line tools and
-`brew install go poppler mupdf-tools`. Run all commands from the repository root.
+`brew install go poppler mupdf-tools`. Run `make help` from the repository root
+for the full command list.
 
 ```sh
-npm ci --prefix api
-npm run build --prefix api
-npm run check:private --prefix api
-npm ci --prefix frontend
-npm run build --prefix frontend
-go build -o backend/bin/loom ./backend
-sh backend/fetch-models.sh
-sh backend/fetch-runtime.sh
+make setup
+make build
+make models
+make run
 ```
 
-For development, `go run ./backend` starts the same server. The Go module
-includes SQLite with FTS5. No database extension is required. Native scan
-processing loads a [pinned ONNX Runtime library](backend/runtime.lock) at
-first use. The isolated E2E build needs neither weights nor ONNX Runtime.
+Run `make setup` after cloning or changing dependencies. Plain `make` builds
+the same outputs as `make build`. Use `make backend` for the server alone,
+`make frontend` for the React app and public API assets, and `make ios`
+for an unsigned iPhone and iPad build with Xcode. `make release` builds
+the app and docs with a stripped `backend/bin/loom`. `make clean` removes
+build products while keeping dependencies, models and library data.
 
-For a smaller release binary, run
-`go build -trimpath -ldflags="-s -w" -o backend/bin/loom ./backend`.
-Install the runtime library and the two scan models separately on the host.
+`make models` installs the two scan models and [ONNX Runtime](backend/runtime.lock)
+on the host. Only local scan processing needs this step. Builds and E2E tests
+run without weights or ONNX Runtime. SQLite with FTS5 comes with the Go module.
 
-The public build reads [api/core.json](api/core.json) and updates
+`make api` reads [api/core.json](api/core.json) and updates
 `api/generated/core.js`, `ios/Loom/Networking/Core.generated.swift` and
 `api/dist/`. To supply your own AI service, implement the roles you need from
 [api/ai.json](api/ai.json) and [configure their endpoints](backend/README.md#provider-configuration).
 Loom validates that contract separately and keeps it out of public docs and clients.
-Use `npm run dev --prefix frontend` for Vite with the local backend proxy.
+Use `make run` for the Go server. For live web updates, run `make dev` in
+a second shell to start Vite with the local backend proxy.
 
 ### Keeping private data out of Git
 
@@ -64,7 +64,7 @@ existing pre-commit hook instead of changing the hooks directory.
 
 ```sh
 git config --local core.hooksPath .githooks
-node script/check-privacy.mjs --worktree
+make privacy
 ```
 
 Run the worktree check before staging. Review filenames and diffs locally
@@ -118,7 +118,7 @@ weights only. See [provider setup](backend/README.md#example-with-llamacpp-and-o
 for OCR, model overrides and other providers.
 
 ```sh
-sh backend/fetch-models.sh --search
+make search-models
 sh backend/run-embedding.sh
 sh backend/run-reranker.sh
 ```
@@ -772,7 +772,8 @@ submit samples.
 
 ## Verification
 
-Run `go run ./e2e` from the repository root. The Go harness builds an isolated
+Run `make test` from the repository root. All Make test targets call the
+same `go run ./e2e` driver. The Go harness builds an isolated
 backend with the `loomfixtures` build tag, then starts the HTTP,
 web and iOS clients in parallel. Each gets a private temporary directory,
 backend, database, loopback ports and deterministic model fixtures. Tests
@@ -787,24 +788,23 @@ Node, Chrome and [Xcode with the iOS simulator runtimes](ios/README.md#developme
 Install the web dependencies once or when their lockfiles change.
 
 ```sh
-npm ci --prefix api
-npm ci --prefix frontend
-npm ci --prefix e2e/web
-go run ./e2e
+make setup
+make check
+make test
 ```
 
 | Command | Coverage |
 | --- | --- |
-| `go run ./e2e --http` | Public HTTP API, legacy compatibility, storage invariants, provider failures and crash recovery |
-| `go run ./e2e --web` | React in headless Chrome, including the reader, cache, uploads, edit retries, metrics and public docs |
-| `go run ./e2e --ios` | SwiftUI over authenticated HTTPS on fresh iPhone and iPad simulators in sequence |
-| `go run ./e2e --http --web` | HTTP and browser tests in parallel without Xcode |
-| `go run ./e2e --list` | Validate and list the shared scenarios without launching clients |
-| `go run ./e2e --scenario upload-library` | Test only the five initial uploads on every target |
-| `go run ./e2e --scenario find-hotel` | Upload the library and run the hotel search on every target. Repeat `--scenario` to select more |
-| `go run ./e2e --scenarios-only` | Run all shared scenarios without the additional client checks |
-| `go run ./e2e --search-corpus --http` | Upload 24 synthetic documents and run 72 labeled searches via HTTP |
-| `go run ./e2e --search-corpus` | Run the same document and query set on HTTP, Chrome, iPhone and iPad |
+| `make test-http` | Public HTTP API, legacy compatibility, storage invariants, provider failures and crash recovery |
+| `make test-web` | React in headless Chrome, including the reader, cache, uploads, edit retries, metrics and public docs |
+| `make test-ios` | SwiftUI over authenticated HTTPS on fresh iPhone and iPad simulators in sequence |
+| `make test ARGS="--http --web"` | HTTP and browser tests in parallel without Xcode |
+| `make test-list` | Validate and list the shared scenarios without launching clients |
+| `make test ARGS="--scenario upload-library"` | Test only the five initial uploads on every target |
+| `make test ARGS="--scenario find-hotel"` | Upload the library and run the hotel search on every target. Repeat `--scenario` to select more |
+| `make test ARGS=--scenarios-only` | Run all shared scenarios without the additional client checks |
+| `make test-search ARGS=--http` | Upload 24 synthetic documents and run 72 labeled searches via HTTP |
+| `make test-search` | Run the same document and query set on HTTP, Chrome, iPhone and iPad |
 
 The [search corpus](e2e/testdata/search/README.md) pairs each document with
 page-level OCR and each answer with a supporting quote. The runner checks
@@ -821,14 +821,15 @@ See [Writing Loom scenarios](e2e/README.md) for examples and the
 
 The default run includes additional checks for protocol and platform behavior.
 The web runner builds the frontend and docs in its temporary library. The
-optional `E2E_WEB_GREP='editing\.spec' go run ./e2e --web` filter narrows the
+optional `E2E_WEB_GREP='editing\.spec' make test-web` filter narrows the
 additional browser checks and always includes the shared workflows. The
 report shows a row per scenario with results and timings for each target.
 Missing results and client failures fail the run. Total time includes cleanup.
-Use `/usr/bin/time -p go run ./e2e` to include compilation.
+Use `/usr/bin/time -p make test` to include compilation.
 
-Run `sh script/lint-go.sh` for the production server and fixture build,
-and `npm --prefix e2e/web run typecheck` for the browser driver. For
-intentional HTTP golden changes, run `INSTA_UPDATE=always go run ./e2e --http`,
+`make fmt` formats Go sources for all platforms, including the fixture build.
+`make check` runs Go linting for production and fixture builds, TypeScript
+checks, Go module verification, private API validation and both scenario
+lists. For intentional HTTP golden changes, run `INSTA_UPDATE=always make test-http`,
 review [the snapshots](e2e/http/regressions/snapshots/), then rerun with updates disabled.
 See [AGENTS.md](AGENTS.md) for the test policy.
