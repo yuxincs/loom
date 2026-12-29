@@ -65,8 +65,9 @@ lint-fix: ## Apply automatic Go fixes, format sources and recheck both build mod
 lint-go: ## Check formatting and run golangci-lint on both Go build modes
 	sh script/lint-go.sh
 
-typecheck: ## Check the generated TypeScript client and Playwright adapter
+typecheck: ## Check the generated client, React frontend and Playwright adapter
 	npm --prefix api run typecheck
+	npm --prefix frontend run typecheck
 	npm --prefix e2e/web run typecheck
 
 check-api: ## Validate the private provider contract and examples

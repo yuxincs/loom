@@ -5,7 +5,8 @@
   "scripts": {
     "predev": "npm --prefix ../api run generate:web",
     "build": "npm --prefix ../api run generate:web && npm run bundle",
-    "bundle": "vite build",
+    "bundle": "npm run typecheck && vite build",
+    "typecheck": "tsc --noEmit",
     "dev": "vite"
   },
   "dependencies": {
@@ -23,6 +24,14 @@
     "remark-gfm": "^4.0.1"
   },
   "devDependencies": {
+    "@types/hast": "3.0.5",
+    "@types/mdast": "4.0.4",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "typescript": "7.1.2",
+    "unified": "11.0.5",
+    "vfile": "6.0.3",
     "vite": "^7.3.0"
   }
 }

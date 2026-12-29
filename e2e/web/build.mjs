@@ -10,7 +10,7 @@ const repo = resolve(import.meta.dirname, '../..');
 const library = join(root, 'library');
 for (const [project, sources] of [
   ['api', ['package.json', 'tsconfig.json', 'core.json', 'ai.json', 'client.mjs', 'public.mjs', 'swift.mjs', 'docs.mjs', 'check-private.mjs']],
-  ['frontend', ['package.json', 'index.html', 'src', 'vite.config.js']],
+  ['frontend', ['package.json', 'tsconfig.json', 'index.html', 'src', 'vite.config.ts']],
 ]) {
   const source = join(repo, project);
   const cwd = join(library, project);

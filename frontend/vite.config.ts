@@ -14,6 +14,7 @@ export default defineConfig({
       name: "pdfjs-resources",
       apply: "build",
       writeBundle({ dir }) {
+        if (!dir) throw new Error("PDF.js assets require a build directory");
         for (const path of [
           "cmaps",
           "standard_fonts",
