@@ -1,12 +1,10 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
-import { fetchDocumentPage } from "./documentPage.js";
+import { fetchDocumentPage, useDocumentPages } from "./documentPage.js";
 import { activity } from "./processing.js";
 import { checkSummaries } from "./readerCache.js";
 
-// API batches are independent of viewport size. A scrollbar jump can load
-// the destination directly, without fetching every intervening result.
 const batchSize = 80;
 
 function batchOptions(params, batch) {
@@ -175,24 +173,14 @@ export default function DocumentWindow({ first, params, mode, children }) {
     Boolean(params.q)
   );
   const visible = rows.getVirtualItems();
-  const start = (visible[0]?.index ?? 0) * columns;
-  const end = ((visible.at(-1)?.index ?? 0) + 1) * columns;
-  const batches = [];
-  // Load a little ahead of the mounted rows. The parent keeps batch zero
-  // subscribed for the result count.
-  for (
-    let i = Math.max(1, Math.floor((start - 2 * columns) / batchSize));
-    i * batchSize < Math.min(first.total, end + 2 * columns);
-    i++
-  ) {
-    batches.push(i);
-  }
-  const results = useQueries({
-    queries: batches.map((i) => batchOptions(params, i)),
+  const { documentAt, failed } = useDocumentPages({
+    first,
+    visible,
+    columns,
+    preload: 2,
+    batchSize,
+    query: (i) => batchOptions(params, i),
   });
-  const pages = new Map([[0, first]]);
-  results.forEach((result, i) => pages.set(batches[i], result.data));
-  const failed = results.find((result) => result.isError && !result.data);
 
   return (
     <div
@@ -225,8 +213,7 @@ export default function DocumentWindow({ first, params, mode, children }) {
           >
             {Array.from({ length }, (_, column) => {
               const index = begin + column;
-              const document = pages.get(Math.floor(index / batchSize))
-                ?.documents[index % batchSize];
+              const document = documentAt(index);
               return document ? (
                 <div
                   key={document.id}

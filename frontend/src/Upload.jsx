@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { addDocument } from "../../api/generated/core.js";
 import FileDrop from "./FileDrop.jsx";
+import FormDialog from "./FormDialog.jsx";
 import "./Upload.css";
 
 function validate(file) {
@@ -224,7 +225,6 @@ function Transfer({ item, retry, dismiss, onOpen }) {
 }
 
 function UploadDialog({ close, onAdded, onBatch }) {
-  const dialog = useRef(null);
   const picker = useRef(null);
   const attempt = useRef(null);
   const [files, setFiles] = useState([]);
@@ -233,14 +233,6 @@ function UploadDialog({ close, onAdded, onBatch }) {
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    dialog.current.showModal();
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = "";
-    };
-  }, []);
 
   function choose(selection) {
     if (!selection.length || busy) return;
@@ -283,97 +275,79 @@ function UploadDialog({ close, onAdded, onBatch }) {
   }
 
   return (
-    <dialog
-      className="form-dialog upload-dialog"
-      ref={dialog}
-      aria-labelledby="upload-title"
-      onCancel={(e) => {
-        e.preventDefault();
-        if (!busy) close();
-      }}
-      onClick={(e) => {
-        if (e.target === dialog.current && !busy) close();
-      }}
+    <FormDialog
+      className="upload-dialog"
+      title="Upload document"
+      titleId="upload-title"
+      closeLabel="Close upload"
+      {...{ busy, close, submit }}
     >
       <FileDrop onFiles={busy ? onBatch : choose} selecting={!busy} />
-      <form onSubmit={submit}>
-        <header>
-          <h2 id="upload-title">Upload document</h2>
-          <button
-            type="button"
-            aria-label="Close upload"
-            onClick={close}
+      <input
+        type="file"
+        ref={picker}
+        aria-label="Document file"
+        hidden
+        multiple
+        accept=".pdf,.jpeg,.jpg,.png"
+        onChange={(e) => {
+          choose(e.target.files);
+          e.target.value = "";
+        }}
+      />
+      <button
+        className="dropzone"
+        type="button"
+        disabled={busy}
+        onClick={() => picker.current.click()}
+      >
+        {file ? <FileText /> : <UploadCloud />}
+        <strong>
+          {many
+            ? files.length + " files"
+            : file?.name || "Choose files or drop them here"}
+        </strong>
+        <span>
+          {many
+            ? "Titles will be suggested automatically"
+            : file
+            ? (file.size / 1048576).toFixed(2) + " MB · Choose another file"
+            : "PDF, JPEG, or PNG · Up to 32 MiB"}
+        </span>
+      </button>
+      {!many && (
+        <>
+          <label htmlFor="new-title">
+            Title <span>Optional</span>
+          </label>
+          <input
+            id="new-title"
+            maxLength={240}
+            value={title}
             disabled={busy}
-          >
-            <X />
-          </button>
-        </header>
-        <input
-          type="file"
-          ref={picker}
-          aria-label="Document file"
-          hidden
-          multiple
-          accept=".pdf,.jpeg,.jpg,.png"
-          onChange={(e) => {
-            choose(e.target.files);
-            e.target.value = "";
-          }}
-        />
-        <button
-          className="dropzone"
-          type="button"
-          disabled={busy}
-          onClick={() => picker.current.click()}
-        >
-          {file ? <FileText /> : <UploadCloud />}
-          <strong>
-            {many
-              ? files.length + " files"
-              : file?.name || "Choose files or drop them here"}
-          </strong>
-          <span>
-            {many
-              ? "Titles will be suggested automatically"
-              : file
-              ? (file.size / 1048576).toFixed(2) + " MB · Choose another file"
-              : "PDF, JPEG, or PNG · Up to 32 MiB"}
-          </span>
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Suggest a title automatically"
+          />
+        </>
+      )}
+      {error && <div role="alert">{error}</div>}
+      <div className="dialog-actions">
+        <button type="button" disabled={busy} onClick={close}>
+          Cancel
         </button>
-        {!many && (
-          <>
-            <label htmlFor="new-title">
-              Title <span>Optional</span>
-            </label>
-            <input
-              id="new-title"
-              maxLength={240}
-              value={title}
-              disabled={busy}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Suggest a title automatically"
-            />
-          </>
-        )}
-        {error && <div role="alert">{error}</div>}
-        <div className="dialog-actions">
-          <button type="button" disabled={busy} onClick={close}>
-            Cancel
-          </button>
-          <button type="submit" className="primary" disabled={!file || busy}>
-            {busy ? (
-              <>
-                <LoaderCircle className="spin" />
-                Uploading…
-              </>
-            ) : many ? (
-              "Upload " + files.length + " files"
-            ) : (
-              "Upload"
-            )}
-          </button>
-        </div>
-      </form>
-    </dialog>
+        <button type="submit" className="primary" disabled={!file || busy}>
+          {busy ? (
+            <>
+              <LoaderCircle className="spin" />
+              Uploading…
+            </>
+          ) : many ? (
+            "Upload " + files.length + " files"
+          ) : (
+            "Upload"
+          )}
+        </button>
+      </div>
+    </FormDialog>
   );
 }

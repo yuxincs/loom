@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   Check,
@@ -15,12 +15,14 @@ import {
   X,
 } from "lucide-react";
 import { mergeDocuments } from "../../api/generated/core.js";
-import { fetchDocumentPage } from "./documentPage.js";
+import { fetchDocumentPage, useDocumentPages } from "./documentPage.js";
+import { Dialog } from "./FormDialog.jsx";
 import useDragOrder from "./useDragOrder.js";
 import "./MergeDocuments.css";
 
 const limit = 100;
 const batchSize = 50;
+const finePointer = window.matchMedia("(pointer: fine)");
 const dragType = "application/x-loom-merge-source";
 const formats = {
   "application/pdf": "PDF",
@@ -82,15 +84,13 @@ function Picker({ q, selected, toggle, busy }) {
     overscan: 5,
   });
   const visible = rows.getVirtualItems();
-  const ranges = [
-    ...new Set(visible.map(({ index }) => Math.floor(index / batchSize))),
-  ].filter(Boolean);
-  const extra = useQueries({ queries: ranges.map((i) => batch(q, i)) });
-  const pages = new Map([[0, first]]);
-  ranges.forEach((i, j) => pages.set(i, extra[j]));
-  const failed = [first, ...extra].find(
-    (result) => result.isError && !result.data
-  );
+  const pages = useDocumentPages({
+    first: first.data,
+    visible,
+    batchSize,
+    query: (i) => batch(q, i),
+  });
+  const failed = first.isError && !first.data ? first : pages.failed;
   return (
     <div
       className="merge-picker"
@@ -111,9 +111,7 @@ function Picker({ q, selected, toggle, busy }) {
       )}
       <div style={{ height: rows.getTotalSize(), position: "relative" }}>
         {visible.map(({ index, start, size }) => {
-          const doc = pages.get(Math.floor(index / batchSize)).data?.documents[
-            index % batchSize
-          ];
+          const doc = pages.documentAt(index);
           const checked = doc && selected.some((item) => item.id === doc.id);
           return (
             <div
@@ -237,7 +235,6 @@ function MergeOrder({ selected, change, busy }) {
 }
 
 export default function MergeDocuments({ initial, close, onMerged }) {
-  const modal = useRef(null);
   const attempt = useRef(null);
   const client = useQueryClient();
   const [input, setInput] = useState("");
@@ -248,19 +245,6 @@ export default function MergeDocuments({ initial, close, onMerged }) {
   const [deleteSources, setDeleteSources] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    const dialog = modal.current;
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    dialog.showModal();
-    if (window.matchMedia("(pointer: fine)").matches)
-      dialog.querySelector("input").focus();
-    return () => {
-      dialog.close();
-      document.body.style.overflow = overflow;
-    };
-  }, []);
 
   useEffect(() => {
     const timer = setTimeout(() => setQuery(input.trim()), 180);
@@ -299,19 +283,11 @@ export default function MergeDocuments({ initial, close, onMerged }) {
   }
 
   return (
-    <dialog
-      ref={modal}
+    <Dialog
       className="merge-dialog"
       aria-labelledby="merge-title"
-      onKeyDown={(e) => e.stopPropagation()}
-      onCancel={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (!busy) close();
-      }}
-      onClick={(e) => {
-        if (!busy && e.target === modal.current) close();
-      }}
+      focusInput={finePointer.matches}
+      {...{ busy, close }}
     >
       <div className="merge-layout">
         <header>
@@ -370,6 +346,6 @@ export default function MergeDocuments({ initial, close, onMerged }) {
           </div>
         </div>
       </div>
-    </dialog>
+    </Dialog>
   );
 }
