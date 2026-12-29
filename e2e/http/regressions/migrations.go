@@ -73,11 +73,11 @@ func migrations(lib *runner.Library) {
 			check.Must(db.Exec(fmt.Sprintf("PRAGMA user_version=%d", version)))
 			check.OK(db.Close())
 
-			before := len(lib.Runtime.Embeddings.Calls())
+			before := lib.Runtime.Embeddings.Count()
 			app := runner.Start(root, lib.Runtime.URL)
 			defer app.Stop()
 			app.Wait(1, 15)
-			check.Expect(len(lib.Runtime.Embeddings.Calls()), before, "unexpected re-embedding")
+			check.Expect(lib.Runtime.Embeddings.Count(), before, "unexpected re-embedding")
 			endpoint := fmt.Sprintf("/documents/%d", id)
 			doc := app.JSON(endpoint)
 			check.Expect(doc["title"], title, "preserved title")

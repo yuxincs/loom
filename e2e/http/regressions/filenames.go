@@ -36,10 +36,9 @@ func requireAbsent(path string) {
 }
 
 func filenames(lib *runner.Library) {
-	root := filepath.Join(lib.Root, "title-paths")
-	app := runner.Start(root, lib.Runtime.URL)
+	app := lib.Start("title-paths")
 	defer app.Stop()
-	dir := filepath.Join(root, "modified")
+	dir := filepath.Join(app.Root, "modified")
 	taken := filepath.Join(dir, "-East- Q1-Tax-2026.png")
 	check.OK(os.WriteFile(taken, []byte("outside Loom"), 0600))
 	ledger := lib.Doc("ledger")
@@ -94,8 +93,7 @@ func filenames(lib *runner.Library) {
 	check.Must(db.Exec(`DROP TRIGGER files_change; DROP TRIGGER files_delete;
 		DROP TABLE modified_files; DROP TABLE pending_file_names;`))
 	check.OK(db.Close())
-	app = runner.Start(root, lib.Runtime.URL)
-	defer app.Stop()
+	app.Restart()
 	flushFiles(app)
 	check.That(len(check.Must(os.ReadDir(dir))) == 5 && os.SameFile(inode, check.Must(os.Stat(app.ModifiedFile(third)))), "migration rewrote corrected PDF")
 	check.Expect(app.ModifiedFile(third), corrected, "migrated filename")
@@ -141,8 +139,7 @@ func filenames(lib *runner.Library) {
 	check.Must(db.Exec(`INSERT INTO pending_file_names(document_id,name,name_key,base_key)
 		VALUES(?,'Interrupted.pdf','interrupted.pdf','interrupted.pdf')`, third))
 	check.OK(db.Close())
-	app = runner.Start(root, lib.Runtime.URL)
-	defer app.Stop()
+	app.Restart()
 	flushFiles(app)
 	requireAbsent(orphan)
 	check.Expect(string(check.Must(os.ReadFile(untouched))), "unmanaged", "unmanaged file after recovery")

@@ -12,15 +12,15 @@ import (
 )
 
 func reindex(app *runner.Backend, rt *fixtures.Runtime, body Object, id string, dimensions int) Object {
-	before := len(rt.Embeddings.Calls())
+	before := rt.Embeddings.Count()
 	saved := saveSettings(app, body)
 	embedding := check.Obj(check.Obj(saved["effective"])["embedding"])
 	check.Expect(embedding["model_id"], id, "effective embedding identity")
 	check.Expect(embedding["dimensions"], dimensions, "effective embedding dimensions")
 	// The two documents each have one distinct passage.
-	runner.Until("model replacement", func() bool { return len(rt.Embeddings.Calls()) >= before+2 })
+	runner.Until("model replacement", func() bool { return rt.Embeddings.Count() >= before+2 })
 	app.Wait(2, 10)
-	check.Expect(len(rt.Embeddings.Calls()), before+2, "reindex call count")
+	check.Expect(rt.Embeddings.Count(), before+2, "reindex call count")
 	vectors(app, id, dimensions)
 	return saved
 }
@@ -30,40 +30,38 @@ func settings(lib *runner.Library) {
 	rt := fixtures.Start()
 	defer rt.Close()
 	env := map[string]string{"LOOM_METADATA_API_KEY": fixtures.ProviderKey("title")}
-	initial := runner.Configured(root, rt.URL, env)
-	defer initial.Stop()
-	defaults := initial.JSON(settingsPath)
+	app := runner.Configured(root, rt.URL, env)
+	defer app.Stop()
+	defaults := app.JSON(settingsPath)
 	payload := string(check.JSON(defaults))
 	check.That(!strings.Contains(payload, fixtures.ProviderKey("title")) && !strings.Contains(payload, rt.URL), "private settings exposed")
 	snapshot("settings", "defaults", defaults)
 
-	saveSettings(initial, Object{"metadata": "fixture-title"})
-	hotel := initial.Upload(lib.Doc("hotel"))
-	initial.Wait(1, 10)
+	saveSettings(app, Object{"metadata": "fixture-title"})
+	hotel := app.Upload(lib.Doc("hotel"))
+	app.Wait(1, 10)
 	detail := fmt.Sprintf("/documents/%d", hotel)
-	check.Expect(initial.JSON(detail)["title"], "Fictional account summary", "configured title")
-	check.Expect(len(rt.Metadata.Calls()), 1, "metadata calls")
+	check.Expect(app.JSON(detail)["title"], "Fictional account summary", "configured title")
+	check.Expect(rt.Metadata.Count(), 1, "metadata calls")
 	overrides := Object{
 		"metadata":  "fixture-title",
 		"embedding": Object{"model": "qwen3-embedding-0.6b", "query_prefix": "find: "},
 		"rerank":    Object{"model": "", "score": "logit"},
 	}
-	saved := saveSettings(initial, overrides)
+	saved := saveSettings(app, overrides)
 	check.Expect(check.Obj(saved["effective"])["rerank"], overrides["rerank"], "disabled reranker")
-	check.Expect(saveSettings(initial, overrides), saved, "idempotent model settings")
-	invalidSettings(initial)
-	check.Expect(initial.JSON(settingsPath), saved, "invalid update changed active settings")
-	db := initial.DB()
+	check.Expect(saveSettings(app, overrides), saved, "idempotent model settings")
+	invalidSettings(app)
+	check.Expect(app.JSON(settingsPath), saved, "invalid update changed active settings")
+	db := app.DB()
 	stored := runner.Scalar[string](db, "SELECT overrides FROM model_settings")
 	check.OK(db.Close())
 	check.Expect(check.Decode[Object]([]byte(stored)), overrides, "stored overrides")
-	initial.Stop()
 
-	app := runner.Configured(root, rt.URL, env)
-	defer app.Stop()
+	app.Restart()
 	check.Expect(app.JSON(settingsPath), saved, "settings after restart")
 	app.Wait(1, 10)
-	calls := func() int { return len(rt.Embeddings.Calls()) }
+	calls := rt.Embeddings.Count
 	check.Expect(calls(), 1, "query-only changes must preserve the index")
 
 	// Roll back before the first new vector arrives. The next upload waits
@@ -82,7 +80,7 @@ func settings(lib *runner.Library) {
 	check.Expect(calls(), 3, "rollback must reuse the original vector")
 	query := semantic("Lodging")
 	check.Expect(app.Search(query)["total"], 2, "retrieval count")
-	check.Expect(len(rt.Reranks.Calls()), 0, "disabled reranker calls")
+	check.Expect(rt.Reranks.Count(), 0, "disabled reranker calls")
 	check.Expect(lastEmbedding(rt), "find: lodging", "custom query prefix")
 
 	// A late reply from an abandoned model identity cannot consume jobs
@@ -98,7 +96,7 @@ func settings(lib *runner.Library) {
 	check.Expect(calls(), before+2, "replacements after abandoned model")
 	check.Expect(check.Obj(switched["effective"])["metadata"], "", "reset metadata model")
 	check.Expect(app.Search(query)["total"], 2, "reranked result count")
-	check.Expect(len(rt.Reranks.Calls()), 1, "restored reranker calls")
+	check.Expect(rt.Reranks.Count(), 1, "restored reranker calls")
 
 	prefixed := Object{"embedding": Object{"model": "qwen3-embedding-4b", "identity": "revision-2", "dimensions": 2560, "passage_prefix": "doc: "}}
 	id := "revision-2/prefix-" + fixtures.Hash([]byte("doc: "))
@@ -116,14 +114,14 @@ func settings(lib *runner.Library) {
 	travel := api.Save(app, 0, "Travel", "lodging")
 	rows := check.Rows(app.JSON("/collections")["collections"])
 	check.That(len(rows) == 1 && check.Int(rows[0]["pending"]) == 2, "missing collection jobs")
-	before = len(rt.Reranks.Calls())
+	before = rt.Reranks.Count()
 	pending = rt.Reranks.PauseNext()
 	saveSettings(app, Object{"rerank": Object{"model": "bge-reranker-v2-m3", "score": "logit"}})
 	held = awaitRelease(pending)
 	saveSettings(app, Object{})
 	awaitClosed(held)
 	members(app, travel, []int64{hotel})
-	check.Expect(len(rt.Reranks.Calls()), before+2, "resumed matching calls")
+	check.Expect(rt.Reranks.Count(), before+2, "resumed matching calls")
 	app.Audit()
 }
 

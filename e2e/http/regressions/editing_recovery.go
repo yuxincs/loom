@@ -14,6 +14,7 @@ import (
 // Simulate a pre-upgrade working copy and an interruption in publication,
 // then combine it with a scan and retire both sources.
 func deleteMergeSources(lib *runner.Library, app *runner.Backend, kept, scan Object, firstFile []byte) {
+	defer app.Stop()
 	root := app.Root
 	id, imageID := check.Int(kept["id"]), check.Int(scan["id"])
 	current := documentBytes(app, kept, "file")
@@ -31,8 +32,7 @@ func deleteMergeSources(lib *runner.Library, app *runner.Backend, kept, scan Obj
 	check.Must(db.Exec("UPDATE documents SET path=? WHERE id=?", oldPath, id))
 	check.OK(db.Close())
 
-	app = runner.Start(root, lib.Runtime.URL)
-	defer app.Stop()
+	app.Restart()
 	doc := app.JSON(fmt.Sprintf("/documents/%d", id))
 	check.That(bytes.Equal(documentBytes(app, doc, "file?variant=original"), firstFile), "original after migration")
 	check.That(bytes.Equal(documentBytes(app, doc, "file?variant=modified"), current), "corrected PDF after migration")
@@ -93,8 +93,7 @@ func deleteMergeSources(lib *runner.Library, app *runner.Backend, kept, scan Obj
 
 	// The retry has no remaining sources to look up. The persisted receipt
 	// still identifies the merged PDF and binds the destructive flag.
-	app = runner.Start(root, lib.Runtime.URL)
-	defer app.Stop()
+	app.Restart()
 	check.Expect(merge(true, 200)["id"], newID, "destructive merge replay")
 	merge(false, 409)
 	saved := runner.Scalar[string](db, "SELECT path FROM documents WHERE id=?", newID)
@@ -110,8 +109,7 @@ func deleteMergeSources(lib *runner.Library, app *runner.Backend, kept, scan Obj
 	check.Expect(runner.Scalar[int](db, "SELECT count(*) FROM pending_files WHERE document_id=?", newID), 1, "missing queued cleanup")
 	app.Stop()
 	check.OK(os.Remove(modified))
-	app = runner.Start(root, lib.Runtime.URL)
-	defer app.Stop()
+	app.Restart()
 	runner.Until("resumed file retirement", func() bool { return runner.Scalar[int](db, "SELECT count(*) FROM pending_files") == 0 })
 	requireAbsent(saved)
 	check.That(merge(true, 410) != nil, "missing expired receipt response")
@@ -193,8 +191,7 @@ func legacyEditing(lib *runner.Library) {
 	app.Stop()
 
 	// Re-import must still recognize the archived original as already owned.
-	app = runner.Start(root, lib.Runtime.URL)
-	defer app.Stop()
+	app.Restart()
 	check.Expect(app.JSON("/documents")["total"], 4, "reimport changed document count")
 	check.Expect(app.JSON("/documents/1")["revision"], blank["revision"], "reimport changed revision")
 	check.That(bytes.Equal(check.Must(os.ReadFile(filepath.Join(originals, "1.pdf"))), ledger.Bytes), "changed external PDF")
@@ -210,8 +207,7 @@ func legacyEditing(lib *runner.Library) {
 	editFiles(app, 3, 0)
 	app.Stop()
 	check.OK(os.Remove(filepath.Join(originals, "2.pdf")))
-	app = runner.Start(root, lib.Runtime.URL)
-	defer app.Stop()
+	app.Restart()
 	check.Expect(app.JSON("/documents")["total"], 3, "reimport resurrected deleted document")
 	app.Do(app.Get("/documents/1"), 404)
 	check.That(bytes.Equal(documentBytes(app, partial, "file?variant=original"), ledger.Bytes), "lost archived import after external deletion")

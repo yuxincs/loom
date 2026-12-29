@@ -1,6 +1,7 @@
 package fixtures
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -57,6 +58,7 @@ func newRelease(ctx context.Context) *Release {
 	return &Release{resume: make(chan struct{}), Done: ctx.Done()}
 }
 func (r *Release) Resume() { r.once.Do(func() { close(r.resume) }) }
+
 func (r *Release) wait() {
 	select {
 	case <-r.Done:
@@ -84,6 +86,12 @@ func indexedRows(rows []Object, duplicate bool) any {
 	}
 	encoded[0] = append([]byte(`{"index":-1,`), encoded[0][1:]...)
 	return encoded
+}
+
+func (m *Model[T]) Count() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.calls)
 }
 
 func (m *Model[T]) Calls() []T {
@@ -153,25 +161,14 @@ func (rt *Runtime) Scores() []ScoredBatch {
 	return slices.Clone(rt.scores)
 }
 
-func (rt *Runtime) ResetScores() {
-	rt.mu.Lock()
-	defer rt.mu.Unlock()
-	rt.scores = nil
-}
-
 func (rt *Runtime) NextOCR() (int, *Release) {
+	p := check.Receive(rt.paused, 15*time.Second, "OCR did not start")
 	select {
-	case p := <-rt.paused:
-		select {
-		case <-p.release.Done:
-			check.That(false, "OCR ended before release")
-		default:
-		}
-		return p.pid, p.release
-	case <-time.After(15 * time.Second):
-		check.That(false, "OCR did not start")
+	case <-p.release.Done:
+		check.That(false, "OCR ended before release")
+	default:
 	}
-	return 0, nil
+	return p.pid, p.release
 }
 
 func (rt *Runtime) BlockedOCR(expected int) *Release {
@@ -365,14 +362,7 @@ func (rt *Runtime) score(r *http.Request, body Object) (Object, int) {
 	rt.mu.Unlock()
 	// Providers sort by score. The backend must map indexes to input rows.
 	slices.SortStableFunc(results, func(a, b Object) int {
-		av, bv := a["relevance_score"].(float32), b["relevance_score"].(float32)
-		if av > bv {
-			return -1
-		}
-		if av < bv {
-			return 1
-		}
-		return 0
+		return cmp.Compare(b["relevance_score"].(float32), a["relevance_score"].(float32))
 	})
 	if rt.Reranks.Malformed.Load() {
 		results[0]["index"] = 1

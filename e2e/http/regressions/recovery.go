@@ -70,16 +70,8 @@ func lockFixture(file *os.File) func() {
 	return func() { _ = file.Close() }
 }
 
-func waitReleaseClosed(r *fixtures.Release, limit time.Duration) {
-	select {
-	case <-r.Done:
-	case <-time.After(limit):
-		check.That(false, "provider did not observe cancelled inference")
-	}
-}
-
 func waitCancelled(lib *runner.Library, r *fixtures.Release) {
-	waitReleaseClosed(r, 2*time.Second)
+	check.Receive(r.Done, 2*time.Second, "provider did not observe cancelled inference")
 	runner.UntilWithin("removing cancelled crops", 2*time.Second, func() bool { return noScratchImages(lib) })
 }
 
@@ -93,7 +85,7 @@ func noScratchImages(lib *runner.Library) bool {
 }
 
 func sharedImageDeletion(lib *runner.Library) {
-	app := runner.Start(filepath.Join(lib.Root, "deletion"), lib.Runtime.URL)
+	app := lib.Start("deletion")
 	defer app.Stop()
 	a, b := app.Upload(lib.Doc("january")), app.Upload(lib.Doc("march"))
 	app.Wait(2, 30)
@@ -124,8 +116,7 @@ func sharedImageDeletion(lib *runner.Library) {
 }
 
 func interruptedImageWrite(lib *runner.Library) {
-	root := filepath.Join(lib.Root, "restart")
-	app := runner.Start(root, lib.Runtime.URL)
+	app := lib.Start("restart")
 	defer app.Stop()
 	db := recoveryDB(app)
 	defer db.Close()
@@ -137,7 +128,7 @@ func interruptedImageWrite(lib *runner.Library) {
 	id := app.Upload(doc)
 	data := fixturePNG(doc)
 	hash := fixtures.Hash(data)
-	dir := filepath.Join(root, "images", hash[:1])
+	dir := filepath.Join(app.Root, "images", hash[:1])
 	file := filepath.Join(dir, hash+".png")
 	runner.Until("durable task before publication", func() bool {
 		_, err := os.Stat(file)
@@ -147,8 +138,7 @@ func interruptedImageWrite(lib *runner.Library) {
 	check.That(recoveryCount(db, "document_images") == 0 && recoveryCount(db, "ingest_jobs") == 1, "incomplete OCR became visible")
 	check.Must(db.Exec("DROP TRIGGER interrupted"))
 	check.OK(os.Truncate(file, 19))
-	app = runner.Start(root, lib.Runtime.URL)
-	defer app.Stop()
+	app.Restart()
 	app.Wait(1, 30)
 	app.Audit()
 	check.That(bytes.Equal(check.Must(os.ReadFile(file)), data), "torn image was not repaired")
@@ -167,25 +157,23 @@ func interruptedImageWrite(lib *runner.Library) {
 	check.Must(db.Exec(`CREATE TRIGGER interrupted BEFORE DELETE ON pending_image_tasks
         BEGIN SELECT RAISE(ABORT,'interrupted acknowledgement'); END;`))
 	const offline = "http://127.0.0.1:0/v1"
-	app = runner.Start(root, offline)
+	app = runner.Start(app.Root, offline)
 	defer app.Stop()
 	runner.Until("unlinked image", func() bool { _, err := os.Stat(file); return os.IsNotExist(err) })
 	app.Stop()
 	check.Expect(recoveryCount(db, "pending_image_tasks"), 1, "pending unlink acknowledgement")
 	check.Must(db.Exec("DROP TRIGGER interrupted"))
-	app = runner.Start(root, offline)
-	defer app.Stop()
+	app.Restart()
 	runner.Until("idempotent cleanup without inference", func() bool { return recoveryCount(db, "pending_image_tasks") == 0 })
 	app.Audit()
 	fmt.Println("ok   torn write, rollback, deletion, lost acknowledgement and offline recovery")
 }
 
 func interruptedUpload(lib *runner.Library) {
-	root := filepath.Join(lib.Root, "disconnect")
 	doc := lib.Doc("march")
 	lib.Fixtures(Object{doc.Key(): blockedFixture(doc)})
 	defer lib.Fixtures(nil)
-	app := runner.Start(root, lib.Runtime.URL)
+	app := lib.Start("disconnect")
 	defer app.Stop()
 	id := app.Upload(doc)
 	paused := lib.Runtime.BlockedOCR(app.PID())
@@ -193,8 +181,7 @@ func interruptedUpload(lib *runner.Library) {
 	app.Stop()
 	waitCancelled(lib, paused)
 	lib.Fixtures(nil)
-	app = runner.Start(root, lib.Runtime.URL)
-	defer app.Stop()
+	app.Restart()
 	app.Wait(1, 30)
 	check.Expect(app.JSON(fmt.Sprintf("/documents/%d", id))["title"], doc.Title, "preserved upload title")
 	app.Audit()
@@ -212,9 +199,8 @@ func firstRetryAfter(db *sql.DB, delay time.Duration) {
 }
 
 func retryCheckpoints(lib *runner.Library) {
-	root := filepath.Join(lib.Root, "checkpoints")
 	doc := lib.Doc("january")
-	app := runner.Start(root, lib.Runtime.URL)
+	app := lib.Start("checkpoints")
 	defer app.Stop()
 	db := recoveryDB(app)
 	defer db.Close()
@@ -235,8 +221,7 @@ func retryCheckpoints(lib *runner.Library) {
 	lib.Fixtures(nil)
 	check.Must(db.Exec(`CREATE TRIGGER interrupted BEFORE INSERT ON document_chunks
         BEGIN SELECT RAISE(ABORT,'interrupted indexing'); END;`))
-	app = runner.Start(root, lib.Runtime.URL)
-	defer app.Stop()
+	app.Restart()
 	runner.UntilWithin("indexing backoff", 4*time.Second, func() bool { return retrying("index") })
 	app.Stop()
 	check.That(recoveryCount(db, "document_images") == 1 && recoveryCount(db, "document_chunks") == 0, "partial index checkpoint")
@@ -245,16 +230,10 @@ func retryCheckpoints(lib *runner.Library) {
 	// A second OCR pass would now fail. Interrupt the first embedding.
 	lib.Fixtures(Object{doc.Key(): broken})
 	embeddings := &lib.Runtime.Embeddings
-	before := len(embeddings.Calls())
+	before := embeddings.Count()
 	paused := embeddings.PauseNext()
-	app = runner.Start(root, lib.Runtime.URL)
-	defer app.Stop()
-	var inference *fixtures.Release
-	select {
-	case inference = <-paused:
-	case <-time.After(4 * time.Second):
-		check.That(false, "embedding did not start")
-	}
+	app.Restart()
+	inference := check.Receive(paused, 4*time.Second, "embedding did not start")
 	check.Expect(recoveryCount(db, "ingest_jobs"), 0, "ingestion jobs after index checkpoint")
 	check.Expect(app.JSON("/metrics")["pending_chunks"], 1, "pending chunks during embedding")
 	path := fmt.Sprintf("/documents/%d", id)
@@ -263,11 +242,10 @@ func retryCheckpoints(lib *runner.Library) {
 	check.Expect(detail["content"], doc.Record["markdown"], "checkpointed content")
 	check.Expect(check.Rows(app.JSON("/documents")["documents"])[0]["processing_stage"], "indexing", "listed processing stage")
 	app.Stop()
-	waitReleaseClosed(inference, 5*time.Second)
-	app = runner.Start(root, lib.Runtime.URL)
-	defer app.Stop()
+	check.Receive(inference.Done, 5*time.Second, "provider did not observe cancelled inference")
+	app.Restart()
 	app.Wait(1, 30)
-	check.Expect(len(embeddings.Calls()), before+2, "recovered embedding calls")
+	check.Expect(embeddings.Count(), before+2, "recovered embedding calls")
 	detail = app.JSON(path)
 	_, present := detail["processing_stage"]
 	_, listed := check.Rows(app.JSON("/documents")["documents"])[0]["processing_stage"]
@@ -280,7 +258,7 @@ func retryCheckpoints(lib *runner.Library) {
 }
 
 func uploadDuringBackoff(lib *runner.Library) {
-	app := runner.Start(filepath.Join(lib.Root, "preemption"), lib.Runtime.URL)
+	app := lib.Start("preemption")
 	defer app.Stop()
 	doc := lib.Doc("ledger")
 	broken := check.Decode[Object](check.JSON(doc.Record))
@@ -324,7 +302,7 @@ func uploadDuringBackoff(lib *runner.Library) {
 }
 
 func deleteDuringOCR(lib *runner.Library) {
-	app := runner.Start(filepath.Join(lib.Root, "delete-in-flight"), lib.Runtime.URL)
+	app := lib.Start("delete-in-flight")
 	defer app.Stop()
 	doc := lib.Doc("bicycle")
 	lib.Fixtures(Object{doc.Key(): blockedFixture(doc)})
@@ -357,7 +335,7 @@ func manyFigures(lib *runner.Library) {
 	}
 	lib.Fixtures(Object{doc.Key(): Object{"pages": 1, "markdown": text.String(), "figures": figures}})
 	defer lib.Fixtures(nil)
-	app := runner.Start(filepath.Join(lib.Root, "gallery"), lib.Runtime.URL)
+	app := lib.Start("gallery")
 	defer app.Stop()
 	id := app.Upload(doc)
 	app.Wait(1, 30)

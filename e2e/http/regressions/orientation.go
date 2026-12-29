@@ -149,8 +149,7 @@ func verifyPDFStreams(original, corrected []byte) {
 // Corrections follow physical sheets into modified downloads while the
 // first upload and the current uncorrected file remain independent.
 func orientation(lib *runner.Library) {
-	root := filepath.Join(lib.Root, "orientation")
-	app := runner.Start(root, lib.Runtime.URL)
+	app := lib.Start("orientation")
 	defer app.Stop()
 	defer lib.Fixtures(nil)
 	ledger, invoice, hotel := lib.Doc("ledger"), lib.Doc("january"), lib.Doc("hotel")
@@ -175,7 +174,7 @@ func orientation(lib *runner.Library) {
 	}
 	first := modifiedScan(app, before, "pdf")
 	output := app.PublishedFile(check.Int(before["id"]))
-	check.Expect(output, filepath.Join(root, "modified", "Greenhouse Supply Ledger.pdf"), "published ledger filename")
+	check.Expect(output, filepath.Join(app.Root, "modified", "Greenhouse Supply Ledger.pdf"), "published ledger filename")
 	check.OK(os.Remove(output))
 	check.That(bytes.Equal(api.RevisionBytes(app, before, "file?variant=modified"), first), "regenerated PDF changed")
 	check.That(check.Must(os.Lstat(output)).Mode().IsRegular() && bytes.Equal(check.Must(os.ReadFile(output)), first), "PDF was not regenerated")
@@ -184,8 +183,7 @@ func orientation(lib *runner.Library) {
 	modifiedScan(app, app.JSON(photo), "jpg")
 	app.Stop()
 
-	app = runner.Start(root, lib.Runtime.URL)
-	defer app.Stop()
+	app.Restart()
 	saved := app.JSON(book)
 	check.Expect(saved["page_corrections"], initial, "persisted corrections")
 	check.Expect(saved["revision"], before["revision"], "persisted revision")
@@ -197,24 +195,23 @@ func orientation(lib *runner.Library) {
 
 	// Changing transforms alone must invalidate stale exports and preserve
 	// embeddings for identical transcripts.
-	count := len(lib.Runtime.Embeddings.Calls())
+	count := lib.Runtime.Embeddings.Count()
 	updated := []Object{correction(1, 270, 0), correction(2, 0, 3.5)}
 	lib.Fixtures(Object{ledger.Key(): correctedFixture(ledger, updated), hotel.Key(): correctedFixture(hotel, upsideDown)})
-	bulkRefresh(root, lib.Runtime.URL, "--start")
+	bulkRefresh(app.Root, lib.Runtime.URL, "--start")
 	lib.Fixtures(nil)
-	app = runner.Start(root, lib.Runtime.URL)
-	defer app.Stop()
+	app.Restart()
 	waitRefreshApplied(app, 3)
 	app.Wait(3, 15)
 	revised, cleared := app.JSON(book), app.JSON(bill)
-	check.That(revised["content"] == before["content"] && len(lib.Runtime.Embeddings.Calls()) == count, "unnecessary reembedding")
+	check.That(revised["content"] == before["content"] && lib.Runtime.Embeddings.Count() == count, "unnecessary reembedding")
 	check.Expect(revised["page_corrections"], updated, "updated corrections")
 	check.That(revised["revision"] != before["revision"], "stale revision")
 	check.Expect(cleared["page_corrections"], []Object{}, "cleared corrections")
 	_, modified := cleared["modified"]
 	check.That(!modified && bytes.Equal(api.RevisionBytes(app, cleared, "file?variant=modified"), invoice.Bytes), "unchanged scan was modified")
 	invoiceFile := app.PublishedFile(check.Int(cleared["id"]))
-	check.Expect(invoiceFile, filepath.Join(root, "modified", "Orchard Power Invoice.png"), "invoice filename")
+	check.Expect(invoiceFile, filepath.Join(app.Root, "modified", "Orchard Power Invoice.png"), "invoice filename")
 	check.That(check.Must(os.Lstat(invoiceFile)).Mode()&os.ModeSymlink != 0, "missing unmodified scan symlink")
 	check.That(!bytes.Equal(modifiedScan(app, revised, "pdf"), first), "stale PDF corrections")
 	check.That(bytes.Equal(api.RevisionBytes(app, revised, "file"), ledger.Bytes), "changed source PDF")

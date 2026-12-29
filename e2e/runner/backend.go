@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"mime/multipart"
 	"net"
 	"net/http"
@@ -55,6 +56,7 @@ func Isolated(binary, root string, args ...string) *exec.Cmd {
 type Backend struct {
 	Root, URL string
 	HTTP      *http.Client
+	settings  map[string]string
 	cmd       *exec.Cmd
 	done      chan struct{}
 }
@@ -64,49 +66,57 @@ func Start(root, inference string) *Backend {
 }
 
 func Configured(root, inference string, settings map[string]string) *Backend {
-	return launch(root, inference, settings, "")
+	b := &Backend{Root: root, settings: map[string]string{}}
+	if inference != "" {
+		b.settings["LOOM_INFERENCE_URL"] = inference
+	}
+	maps.Copy(b.settings, settings)
+	b.Restart()
+	return b
 }
 
 func Legacy(root, url string, overrides map[string]string) *Backend {
 	settings := map[string]string{"LOOM_AI_URL": url}
-	for k, v := range overrides {
-		settings[k] = v
-	}
-	return launch(root, "", settings, "")
+	maps.Copy(settings, overrides)
+	return Configured(root, "", settings)
 }
 
 func StartWithTLS(root, inference string) (*Backend, string) {
 	bind := Address()
-	return launch(root, inference, nil, bind), "https://" + bind + APIPrefix
+	b := Configured(root, inference, map[string]string{
+		"LOOM_HTTPS_BIND": bind,
+		"LOOM_TLS_CERT":   filepath.Join(root, "cert.pem"),
+		"LOOM_TLS_KEY":    filepath.Join(root, "key.pem"),
+	})
+	return b, "https://" + bind + APIPrefix
 }
 
-func launch(root, inference string, settings map[string]string, tlsBind string) *Backend {
+// Restart reopens the same test library with its original configuration.
+// One deferred Stop covers all restarts, including after offline edits.
+func (b *Backend) Restart() {
+	b.Stop()
+	root := b.Root
 	cmd := Isolated(Binary(), root)
 	check.OK(os.MkdirAll(root, 0700))
 	bind := Address()
-	for bind == tlsBind {
+	for bind == b.settings["LOOM_HTTPS_BIND"] {
 		bind = Address()
 	}
 	cmd.Env = append(cmd.Env, "LOOM_BIND="+bind)
-	if inference != "" {
-		cmd.Env = append(cmd.Env, "LOOM_INFERENCE_URL="+inference)
-	}
-	if tlsBind != "" {
-		cmd.Env = append(cmd.Env, "LOOM_HTTPS_BIND="+tlsBind, "LOOM_TLS_CERT="+filepath.Join(root, "cert.pem"), "LOOM_TLS_KEY="+filepath.Join(root, "key.pem"))
-	}
 	path := filepath.Join(root, "synthetic-import")
 	if info, err := os.Stat(path); err == nil && info.IsDir() {
 		cmd.Env = append(cmd.Env, "LOOM_IMPORT="+path)
 	}
-	for k, v := range settings {
+	for k, v := range b.settings {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
 
 	log := check.Must(os.OpenFile(filepath.Join(root, "backend.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600))
 	defer log.Close()
 	cmd.Stderr = log
-	b := &Backend{Root: root, URL: "http://" + bind + APIPrefix, HTTP: &http.Client{Transport: &http.Transport{}, Timeout: 20 * time.Second}, cmd: cmd, done: make(chan struct{})}
 	check.OK(cmd.Start())
+	b.URL, b.HTTP = "http://"+bind+APIPrefix, NewClient()
+	b.cmd, b.done = cmd, make(chan struct{})
 	go func() { _ = cmd.Wait(); close(b.done) }()
 	ready := false
 	defer func() {
@@ -129,7 +139,7 @@ func launch(root, inference string, settings map[string]string, tlsBind string) 
 		}
 		cancel()
 		if ready {
-			return b
+			return
 		}
 		if time.Now().After(deadline) {
 			check.That(false, "backend startup timed out: %s", b.Log())
@@ -141,15 +151,20 @@ func launch(root, inference string, settings map[string]string, tlsBind string) 
 	}
 }
 
+func NewClient() *http.Client {
+	return &http.Client{Transport: &http.Transport{}, Timeout: 20 * time.Second}
+}
+
 func (b *Backend) PID() int { return b.cmd.Process.Pid }
 
 func (b *Backend) Stop() {
-	if b == nil {
+	if b == nil || b.cmd == nil {
 		return
 	}
 	b.HTTP.CloseIdleConnections()
 	_ = b.cmd.Process.Kill()
 	<-b.done
+	b.cmd = nil
 }
 
 func (b *Backend) Log() string {

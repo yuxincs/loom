@@ -21,21 +21,11 @@ const (
 )
 
 func awaitRelease(arrived <-chan *fixtures.Release) *fixtures.Release {
-	select {
-	case r := <-arrived:
-		return r
-	case <-time.After(5 * time.Second):
-		check.That(false, "provider request did not arrive")
-	}
-	return nil
+	return check.Receive(arrived, 5*time.Second, "provider request did not arrive")
 }
 
 func awaitClosed(r *fixtures.Release) {
-	select {
-	case <-r.Done:
-	case <-time.After(3 * time.Second):
-		check.That(false, "provider connection remained open")
-	}
+	check.Receive(r.Done, 3*time.Second, "provider connection remained open")
 }
 
 // Stored vectors and source model IDs are intentionally absent from the API.
@@ -73,7 +63,7 @@ func models(lib *runner.Library) {
 }
 
 func titles(lib *runner.Library) {
-	app := runner.Start(filepath.Join(lib.Root, "labels"), lib.Runtime.URL)
+	app := lib.Start("labels")
 	defer app.Stop()
 	defer lib.Fixtures(nil)
 	doc := lib.Doc("hotel")
@@ -138,7 +128,7 @@ func roleSettings(lib *runner.Library) {
 	check.That(found, "no metadata request contained the complete short transcript")
 	top(app.Search(semantic("Lodging")), 2, hotel)
 	check.Expect(lastEmbedding(embeddings), fixtures.Prefix+"lodging", "query instruction")
-	check.Expect(len(reranker.Reranks.Calls()), 1, "dedicated reranker calls")
+	check.Expect(reranker.Reranks.Count(), 1, "dedicated reranker calls")
 	longMetadata(lib, app, metadata)
 	vectors(app, custom, 2560)
 	app.Audit()
@@ -161,7 +151,7 @@ func roleSettings(lib *runner.Library) {
 	})
 	defer restored.Stop()
 	restored.Wait(2, 10)
-	check.Expect(len(replacement.Embeddings.Calls()), 1, "calls after rollback")
+	check.Expect(replacement.Embeddings.Count(), 1, "calls after rollback")
 	vectors(restored, custom, 2560)
 	restored.Audit()
 }
@@ -230,43 +220,42 @@ func embeddingUpgrade(lib *runner.Library) {
 	check.Expect(app.JSON("/metrics")["pending_chunks"], 1, "remaining replacement")
 	app.Stop()
 	awaitClosed(blocked)
-	calls := len(rt.Embeddings.Calls())
-	resumed := runner.Start(root, rt.URL)
-	defer resumed.Stop()
-	resumed.Wait(2, 10)
-	vectors(resumed, small, 1024)
+	calls := rt.Embeddings.Count()
+	app.Restart()
+	app.Wait(2, 10)
+	vectors(app, small, 1024)
 	inputs := rt.Embeddings.Calls()
 	check.That(calls > 0 && len(inputs) == calls+1 && inputs[calls] == inputs[calls-1], "incorrect resumed embedding jobs")
-	after := resumed.JSON("/metrics")
+	after := app.JSON("/metrics")
 	for _, role := range []string{"ocr", "metadata"} {
 		check.Expect(metric(after, role)["count"], metric(before, role)["count"], role+" calls after migration")
 	}
-	hits = resumed.Search(semantic("lodging"))
+	hits = app.Search(semantic("lodging"))
 	check.Expect(hits["indexed_chunks"], 2, "replaced chunks")
 	top(hits, 2, hotel)
-	resumed.Audit()
+	app.Audit()
 }
 
 func fallbacks(lib *runner.Library) {
 	rt, app := lib.Runtime, lib.Backend
 	for _, invalid := range []*atomic.Bool{&rt.Embeddings.Fail, &rt.Embeddings.Malformed, &rt.Embeddings.WrongModel, &rt.NullComponent, &rt.Embeddings.DuplicateIndex} {
 		before := countMetric(app, "embedding")
-		reranks := len(rt.Reranks.Calls())
+		reranks := rt.Reranks.Count()
 		invalid.Store(true)
 		hits := app.Search(semantic("VIOLET-71"))
 		invalid.Store(false)
 		top(hits, 1, lib.IDs["bicycle"])
-		check.Expect(len(rt.Reranks.Calls()), reranks, "rerank after unavailable embedding")
+		check.Expect(rt.Reranks.Count(), reranks, "rerank after unavailable embedding")
 		check.Expect(countMetric(app, "embedding"), before, "successful embedding count")
 	}
 	for _, invalid := range []*atomic.Bool{&rt.Reranks.Fail, &rt.Reranks.Malformed, &rt.Reranks.DuplicateIndex} {
 		before := countMetric(app, "rerank")
-		calls := len(rt.Reranks.Calls())
+		calls := rt.Reranks.Count()
 		invalid.Store(true)
 		hits := app.Search(semantic("lodging"))
 		invalid.Store(false)
 		top(hits, len(lib.Docs), lib.IDs["hotel"])
-		check.Expect(len(rt.Reranks.Calls()), calls+1, "rerank calls")
+		check.Expect(rt.Reranks.Count(), calls+1, "rerank calls")
 		check.Expect(countMetric(app, "rerank"), before, "successful rerank count")
 	}
 	log := app.Log()

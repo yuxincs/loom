@@ -45,8 +45,7 @@ func recognitionCounts(app *runner.Backend, expected int) {
 
 // Keep the last published document readable while replacement OCR is pending.
 func reprocess(lib *runner.Library) {
-	root := filepath.Join(lib.Root, "reprocess")
-	app := runner.Start(root, lib.Runtime.URL)
+	app := lib.Start("reprocess")
 	defer app.Stop()
 	defer lib.Fixtures(nil)
 	original := lib.Doc("march")
@@ -64,7 +63,7 @@ func reprocess(lib *runner.Library) {
 	reprocessRequest(app, id+1, "", 404)
 	reprocessRequest(app, id, "stale", 409)
 	recognitionCounts(app, 1)
-	calls := func() int { return len(lib.Runtime.Embeddings.Calls()) }
+	calls := lib.Runtime.Embeddings.Count
 	initial := calls()
 	scan := lib.Doc("bicycle")
 	changed := blockedFixture(scan)
@@ -73,7 +72,7 @@ func reprocess(lib *runner.Library) {
 
 	// Simulate a second writer. Requests must coalesce while the lock is
 	// held and while OCR is running.
-	unlock := lockFixture(check.Must(os.OpenFile(filepath.Join(root, "refresh.lock"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)))
+	unlock := lockFixture(check.Must(os.OpenFile(filepath.Join(app.Root, "refresh.lock"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)))
 	defer unlock()
 	queued := reprocessRequest(app, id, revision, 202)
 	check.Expect(requestOCR(app, id), queued, "queued duplicate request")
@@ -137,11 +136,10 @@ func reprocess(lib *runner.Library) {
 	requestOCR(app, id)
 	paused := lib.Runtime.BlockedOCR(app.PID())
 	app.Stop()
-	waitReleaseClosed(paused, 3*time.Second)
+	check.Receive(paused.Done, 3*time.Second, "provider did not observe cancelled inference")
 	changed["block"] = false
 	lib.Fixtures(Object{original.Key(): changed})
-	app = runner.Start(root, lib.Runtime.URL)
-	defer app.Stop()
+	app.Restart()
 	retried := api.WaitForReprocess(app, id)
 	check.That(retried["content"] == revised["content"] && retried["title"] == revised["title"], "retry changed published data")
 	check.Expect(retried["status"], "ready", "retry status")
@@ -162,7 +160,7 @@ func reprocess(lib *runner.Library) {
 }
 
 func promoteBulk(lib *runner.Library) {
-	app := runner.Start(filepath.Join(lib.Root, "promote-bulk"), lib.Runtime.URL)
+	app := lib.Start("promote-bulk")
 	defer app.Stop()
 	defer lib.Fixtures(nil)
 	id := uploadArchive(lib, app, 41)
@@ -244,7 +242,7 @@ func promoteBulk(lib *runner.Library) {
 }
 
 func retrySections(lib *runner.Library) {
-	app := runner.Start(filepath.Join(lib.Root, "retry-sections"), lib.Runtime.URL)
+	app := lib.Start("retry-sections")
 	defer app.Stop()
 	defer lib.Fixtures(nil)
 	id := uploadArchive(lib, app, 21)
@@ -290,7 +288,7 @@ func retrySections(lib *runner.Library) {
 }
 
 func rasterFallback(lib *runner.Library) {
-	app := runner.Start(filepath.Join(lib.Root, "raster-fallback"), lib.Runtime.URL)
+	app := lib.Start("raster-fallback")
 	defer app.Stop()
 	defer lib.Fixtures(nil)
 	doc := lib.Doc("march")
@@ -335,14 +333,14 @@ func partialChange(lib *runner.Library, app *runner.Backend) {
 	updated["markdown"] = text
 	lib.Fixtures(Object{ledger.Key(): updated})
 	defer lib.Fixtures(nil)
-	calls := len(lib.Runtime.Embeddings.Calls())
+	calls := lib.Runtime.Embeddings.Count()
 	requestOCR(app, id)
 	after := api.WaitForReprocess(app, id)
 	app.Wait(2, 15)
 	check.Expect(after["content"], text, "changed passage")
 	check.Expect(after["page_ranges"], before["page_ranges"], "unchanged passage boundaries")
 	check.Expect(app.JSON("/documents")["total_chunks"], 3, "updated passage count")
-	check.Expect(len(lib.Runtime.Embeddings.Calls()), calls+1, "partial replacement vectors")
+	check.Expect(lib.Runtime.Embeddings.Count(), calls+1, "partial replacement vectors")
 	recognitionCounts(app, 5)
 }
 

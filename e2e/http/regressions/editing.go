@@ -82,7 +82,7 @@ func captureEditIndex(app *runner.Backend, lib *runner.Library) editIndex {
 		inputs[text] = true
 	}
 	check.OK(rows.Err())
-	return editIndex{inputs, len(lib.Runtime.Embeddings.Calls())}
+	return editIndex{inputs, lib.Runtime.Embeddings.Count()}
 }
 
 // Check that the provider saw exactly the newly introduced passage inputs.
@@ -122,7 +122,7 @@ func editPages(app *runner.Backend, doc Object, order []int, status int) Object 
 }
 
 func editing(lib *runner.Library) {
-	app := runner.Start(filepath.Join(lib.Root, "editing"), lib.Runtime.URL)
+	app := lib.Start("editing")
 	defer app.Stop()
 	// A combining character and supplementary code point detect offsets
 	// accidentally measured in bytes or UTF-16 code units.

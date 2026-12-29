@@ -14,7 +14,7 @@ import (
 func collections(lib *runner.Library) {
 	app := lib.Backend
 	check.That(len(api.Settled(app)) == 0, "expected empty collection list")
-	calls := func() int { return len(lib.Runtime.Reranks.Calls()) }
+	calls := lib.Runtime.Reranks.Count
 	before := calls()
 	saved := api.Save(app, 0, " Saved ", "  ")
 	members(app, saved, nil)
@@ -66,9 +66,8 @@ func collections(lib *runner.Library) {
 }
 
 func collectionRestart(lib *runner.Library) {
-	root := filepath.Join(lib.Root, "collections")
 	rt := lib.Runtime
-	app := runner.Start(root, rt.URL)
+	app := lib.Start("collections")
 	defer app.Stop()
 	original := app.Upload(lib.Doc("january"))
 	path := fmt.Sprintf("/documents/%d", original)
@@ -81,8 +80,7 @@ func collectionRestart(lib *runner.Library) {
 		ALTER TABLE documents ADD COLUMN kind TEXT NOT NULL DEFAULT 'OldCategory';
 		PRAGMA user_version=3;`))
 	check.OK(db.Close())
-	app = runner.Start(root, rt.URL)
-	defer app.Stop()
+	app.Restart()
 	app.Wait(1, 30)
 	db = app.DB()
 	check.Expect(runner.Scalar[int](db, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='document_types'"), 0, "legacy types table")
@@ -92,15 +90,15 @@ func collectionRestart(lib *runner.Library) {
 	check.OK(db.Close())
 	check.Expect(app.Search(Object{"q": "OldCategory"})["total"], 0, "legacy kind in search")
 	check.That(len(api.Settled(app)) == 0, "unexpected legacy collections")
-	before := len(rt.Reranks.Calls())
+	before := rt.Reranks.Count()
 	rt.Reranks.Fail.Store(true)
 	defer rt.Reranks.Fail.Store(false)
 	bills := api.Save(app, 0, "Bills", "electricity")
-	runner.Until("unavailable collection reranker", func() bool { return len(rt.Reranks.Calls()) > before })
+	runner.Until("unavailable collection reranker", func() bool { return rt.Reranks.Count() > before })
 	list := check.Rows(app.JSON("/collections")["collections"])
 	check.That(check.Int(list[0]["pending"]) == 1 && check.Int(list[0]["count"]) == 0, "lost pending collection match")
 	previous := app.JSON(path)
-	embeddings := len(rt.Embeddings.Calls())
+	embeddings := rt.Embeddings.Count()
 	app.Stop()
 	// Upgrade a populated version 4 library with work still in flight.
 	db = recoveryDB(app)
@@ -108,8 +106,7 @@ func collectionRestart(lib *runner.Library) {
 		PRAGMA user_version=4;`))
 	check.OK(db.Close())
 	rt.Reranks.Fail.Store(false)
-	app = runner.Start(root, rt.URL)
-	defer app.Stop()
+	app.Restart()
 	members(app, bills, []int64{original})
 	db = app.DB()
 	check.Expect(runner.Scalar[int](db, "SELECT count(*) FROM pragma_table_info('documents') WHERE name='correspondent'"), 0, "legacy sender column")
@@ -120,7 +117,7 @@ func collectionRestart(lib *runner.Library) {
 		check.Expect(upgraded[key], previous[key], "migration preserved "+key)
 	}
 	absent(upgraded, "correspondent")
-	check.Expect(len(rt.Embeddings.Calls()), embeddings, "migration reused vectors")
+	check.Expect(rt.Embeddings.Count(), embeddings, "migration reused vectors")
 
 	// A late response must respect a manual removal during inference.
 	paused := rt.Reranks.PauseNext()
@@ -150,12 +147,11 @@ func collectionRestart(lib *runner.Library) {
 
 // The only matching term is beyond the ten passages in the first request.
 func importedSections(lib *runner.Library) {
-	root := filepath.Join(lib.Root, "import-test")
-	app := runner.Start(root, lib.Runtime.URL)
+	app := lib.Start("import-test")
 	defer app.Stop()
 	equipment := api.Save(app, 0, "Equipment", "barometer")
 	app.Stop()
-	export := filepath.Join(root, "synthetic-import")
+	export := filepath.Join(app.Root, "synthetic-import")
 	originals := filepath.Join(export, "raw_documents")
 	check.OK(os.MkdirAll(originals, 0700))
 	ledger := lib.Doc("ledger")
@@ -176,9 +172,8 @@ func importedSections(lib *runner.Library) {
 		{"id": 42, "title": "Inventory", "created_date": "2026-03-01", "document_type": 5,
 			"correspondent": 7, "content": body.String(), "mime_type": "application/pdf"},
 	}), 0600))
-	before := len(lib.Runtime.Reranks.Calls())
-	app = runner.Start(root, lib.Runtime.URL)
-	defer app.Stop()
+	before := lib.Runtime.Reranks.Count()
+	app.Restart()
 	app.Wait(1, 30)
 	page := app.JSON("/documents")
 	doc := check.Rows(page["documents"])[0]
@@ -205,11 +200,9 @@ func importedSections(lib *runner.Library) {
 	}
 	check.That(len(inputs) == chunks && strings.Contains(check.String(inputs[len(inputs)-1]), "barometer"), "missing final imported passage")
 	api.Save(app, equipment, "Instruments", "barometer")
-	app.Stop()
-	app = runner.Start(root, lib.Runtime.URL)
-	defer app.Stop()
+	app.Restart()
 	app.Wait(1, 30)
 	members(app, equipment, []int64{id})
-	check.Expect(len(lib.Runtime.Reranks.Calls()), len(calls), "redundant scoring after rename or reimport")
+	check.Expect(lib.Runtime.Reranks.Count(), len(calls), "redundant scoring after rename or reimport")
 	app.Audit()
 }

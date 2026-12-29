@@ -44,7 +44,7 @@ func duplicates(lib *runner.Library) {
 }
 
 func concurrentDuplicates(lib *runner.Library) {
-	app := runner.Start(filepath.Join(lib.Root, "duplicate-uploads"), lib.Runtime.URL)
+	app := lib.Start("duplicate-uploads")
 	defer app.Stop()
 	ledger := lib.Doc("ledger")
 	record := maps.Clone(ledger.Record)
@@ -173,8 +173,7 @@ func importedDuplicates(lib *runner.Library) {
 
 	// New OCR breaks the artificial text match across restarts.
 	bulkRefresh(root, lib.Runtime.URL, "--start")
-	app = runner.Start(root, lib.Runtime.URL)
-	defer app.Stop()
+	app.Restart()
 	waitRefreshApplied(app, len(docs))
 	app.Wait(len(docs), 15)
 	list = app.JSON("/documents?duplicates=true")

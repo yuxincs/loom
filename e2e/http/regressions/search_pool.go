@@ -245,11 +245,7 @@ func stallLastBatch(lib *runner.Library, app *runner.Backend, p *poolRanker, exp
 	}
 	select {
 	case closed := <-arrived:
-		select {
-		case <-closed:
-		case <-time.After(500 * time.Millisecond):
-			check.That(false, "timed-out reranking request remained open")
-		}
+		check.Receive(closed, 500*time.Millisecond, "timed-out reranking request remained open")
 	case <-ctx.Done():
 		check.That(false, "final rerank batch not reached")
 	}

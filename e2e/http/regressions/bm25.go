@@ -123,12 +123,12 @@ func bm25(lib *runner.Library) {
         DROP TABLE documents_fts;
         PRAGMA user_version=5;`))
 	check.OK(legacyDB.Close())
-	before := len(rt.Embeddings.Calls())
+	before := rt.Embeddings.Count()
 	app := runner.Start(root, rt.URL)
 	defer app.Stop()
 	app.Wait(len(docs), 15)
 	check.Expect(rankedIDs(app, "marigold", false), ranked, "migrated FTS ranking")
-	check.Expect(len(rt.Embeddings.Calls()), before, "FTS backfill regenerated compatible vectors")
+	check.Expect(rt.Embeddings.Count(), before, "FTS backfill regenerated compatible vectors")
 
 	lib.Fixtures(Object{docs[2].Key(): Object{"pages": 1, "markdown": "# Sunflower beds\n\nबागवानी की किताब"}})
 	app.Do(app.Request("POST", fmt.Sprintf("/documents/%d/reprocess", title), nil), 202)

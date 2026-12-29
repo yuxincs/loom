@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 type failure struct{ error }
@@ -39,6 +40,18 @@ func OK(err error) {
 	if err != nil {
 		fail(err)
 	}
+}
+
+// Receive waits for a fixture event or a completion channel to close.
+func Receive[T any](events <-chan T, timeout time.Duration, format string, args ...any) T {
+	select {
+	case event := <-events:
+		return event
+	case <-time.After(timeout):
+		fail(fmt.Errorf(format, args...))
+	}
+	var zero T
+	return zero
 }
 
 func Catch(fn func()) (err error) {

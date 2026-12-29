@@ -3,10 +3,8 @@ package api
 import (
 	"bytes"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/yuxincs/loom/e2e/fixtures"
@@ -160,7 +158,7 @@ func (s *Session) Perform(input Object) Object {
 	case "relaunch":
 		s.selected, s.page = 0, 0
 		app.HTTP.CloseIdleConnections()
-		app.HTTP = &http.Client{Transport: &http.Transport{}, Timeout: 20 * time.Second}
+		app.HTTP = runner.NewClient()
 		return count(app)
 	case "checkCollection":
 		row := collection(app, check.String(input["name"]))

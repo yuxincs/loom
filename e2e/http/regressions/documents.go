@@ -86,7 +86,7 @@ func documents(lib *runner.Library) {
 		})
 	}
 	downloadRanges(lib)
-	check.Expect(len(lib.Runtime.Embeddings.Calls()), 6, "passage count after setup")
+	check.Expect(lib.Runtime.Embeddings.Count(), 6, "passage count after setup")
 	snapshot("library", "documents", details)
 	db := app.DB()
 	defer db.Close()

@@ -44,12 +44,8 @@ func (p *refreshProcess) stop() {
 }
 
 func (p *refreshProcess) wait(timeout time.Duration) {
-	select {
-	case <-p.done:
-		check.That(p.err == nil, "bulk OCR failed: %v, %s", p.err, p.log.String())
-	case <-time.After(timeout):
-		check.That(false, "bulk OCR timeout")
-	}
+	check.Receive(p.done, timeout, "bulk OCR timeout")
+	check.That(p.err == nil, "bulk OCR failed: %v, %s", p.err, p.log.String())
 }
 
 func bulkRefresh(root, inference, action string) {
@@ -74,9 +70,8 @@ func expectPublication(db *sql.DB, id int64, pages int) {
 }
 
 func refreshChanges(lib *runner.Library) {
-	calls := func() int { return len(lib.Runtime.Embeddings.Calls()) }
-	root := filepath.Join(lib.Root, "refresh")
-	app := runner.Start(root, lib.Runtime.URL)
+	calls := lib.Runtime.Embeddings.Count
+	app := lib.Start("refresh")
 	defer app.Stop()
 	defer lib.Fixtures(nil)
 	invoice, ledger := lib.Doc("january"), lib.Doc("ledger")
@@ -105,13 +100,12 @@ func refreshChanges(lib *runner.Library) {
 		{"page": 1, "start": 0, "end": split}, {"page": 2, "start": split + 2, "end": end},
 	}}
 	lib.Fixtures(Object{invoice.Key(): updated, ledger.Key(): shorter})
-	bulkRefresh(root, lib.Runtime.URL, "--start")
+	bulkRefresh(app.Root, lib.Runtime.URL, "--start")
 	check.That(recoveryCount(db, "document_images") == 2 && recoveryCount(db, "pending_image_tasks") == 0, "staged image state")
 	check.Expect(recoveryCount(db, "ocr_refresh_parts"), 0, "remaining PDF parts")
 	check.Expect(runner.Scalar[int](db, "SELECT count(*) FROM ocr_refresh WHERE state='staged'"), 2, "staged refresh results")
 	check.Expect(recoveryCount(db, "document_chunks"), previous, "unpublished chunks")
-	app = runner.Start(root, lib.Runtime.URL)
-	defer app.Stop()
+	app.Restart()
 	waitRefreshApplied(app, 2)
 	app.Wait(2, 30)
 	runner.Until("retiring replaced crops", func() bool { return recoveryCount(db, "pending_image_tasks") == 0 })
@@ -132,9 +126,8 @@ func refreshChanges(lib *runner.Library) {
 	// A changed page mapping with identical text cannot require new vectors.
 	shorter["page_ranges"] = []Object{{"page": 1, "start": 0, "end": 0}, {"page": 2, "start": 0, "end": end}}
 	lib.Fixtures(Object{invoice.Key(): updated, ledger.Key(): shorter})
-	bulkRefresh(root, lib.Runtime.URL, "--start")
-	app = runner.Start(root, lib.Runtime.URL)
-	defer app.Stop()
+	bulkRefresh(app.Root, lib.Runtime.URL, "--start")
+	app.Restart()
 	waitRefreshApplied(app, 2)
 	app.Wait(2, 30)
 	check.Expect(calls(), priorCalls+1, "unchanged input embedding calls")
@@ -148,7 +141,7 @@ func refreshChanges(lib *runner.Library) {
 		invoice.Key(): Object{"pages": 1, "markdown": "🧾", "page_ranges": []Object{{"page": 1, "start": 0, "end": 2}}},
 		ledger.Key():  Object{"pages": 2, "markdown": "ABC", "page_ranges": []Object{{"page": 1, "start": 0, "end": 1}, {"page": 2, "start": 2, "end": 3}}},
 	})
-	bulkRefresh(root, lib.Runtime.URL, "--start")
+	bulkRefresh(app.Root, lib.Runtime.URL, "--start")
 	check.Expect(runner.Scalar[int](db, "SELECT count(*) FROM ocr_refresh WHERE state='failed'"), 2, "failed page mappings")
 	check.Expect(app.JSON(path), moved, "ledger after invalid OCR")
 	check.Expect(app.JSON(invoicePath), current, "invoice after invalid OCR")
@@ -160,8 +153,7 @@ func refreshChanges(lib *runner.Library) {
 	write := recoveryDB(app)
 	defer write.Close()
 	check.Must(write.Exec("UPDATE document_chunks SET model='older-version'"))
-	app = runner.Start(root, lib.Runtime.URL)
-	defer app.Stop()
+	app.Restart()
 	runner.Until("model reconciliation", func() bool { return calls() == priorCalls+3 })
 	app.Wait(2, 30)
 	app.Audit()
@@ -169,8 +161,7 @@ func refreshChanges(lib *runner.Library) {
 }
 
 func publishDuringRefresh(lib *runner.Library) {
-	root := filepath.Join(lib.Root, "live-refresh")
-	app := runner.Start(root, lib.Runtime.URL)
+	app := lib.Start("live-refresh")
 	defer app.Stop()
 	first, second := lib.Doc("hotel"), lib.Doc("march")
 	id, next := app.Upload(first), app.Upload(second)
@@ -179,7 +170,7 @@ func publishDuringRefresh(lib *runner.Library) {
 	replacement := "# Hotel invoice revision"
 	lib.Fixtures(Object{first.Key(): Object{"pages": 1, "markdown": replacement}, second.Key(): blockedFixture(second)})
 	defer lib.Fixtures(nil)
-	cli := startRefresh(root, lib.Runtime.URL, "--start")
+	cli := startRefresh(app.Root, lib.Runtime.URL, "--start")
 	defer cli.stop()
 	paused := lib.Runtime.BlockedOCR(cli.cmd.Process.Pid)
 	db := app.DB()
@@ -210,8 +201,7 @@ func publishDuringRefresh(lib *runner.Library) {
 }
 
 func supervisedRefresh(lib *runner.Library) {
-	root := filepath.Join(lib.Root, "supervised")
-	app := runner.Start(root, lib.Runtime.URL)
+	app := lib.Start("supervised")
 	defer app.Stop()
 	doc := lib.Doc("hotel")
 	id := app.Upload(doc)
@@ -221,10 +211,10 @@ func supervisedRefresh(lib *runner.Library) {
 	// while the independent CLI already owns this batch.
 	lib.Fixtures(Object{doc.Key(): blockedFixture(doc)})
 	defer lib.Fixtures(nil)
-	cli := startRefresh(root, lib.Runtime.URL, "--start")
+	cli := startRefresh(app.Root, lib.Runtime.URL, "--start")
 	defer cli.stop()
 	paused := lib.Runtime.BlockedOCR(cli.cmd.Process.Pid)
-	app = runner.Configured(root, lib.Runtime.URL, map[string]string{"LOOM_RESUME_REFRESH": "1"})
+	app = runner.Configured(app.Root, lib.Runtime.URL, map[string]string{"LOOM_RESUME_REFRESH": "1"})
 	defer app.Stop()
 	path := fmt.Sprintf("/documents/%d", id)
 	prior := app.JSON(path)
@@ -266,8 +256,7 @@ func uploadArchive(lib *runner.Library, app *runner.Backend, pages int) int64 {
 }
 
 func resumePDF(lib *runner.Library) {
-	root := filepath.Join(lib.Root, "resume-pdf")
-	app := runner.Start(root, lib.Runtime.URL)
+	app := lib.Start("resume-pdf")
 	defer app.Stop()
 	defer lib.Fixtures(nil)
 	id := uploadArchive(lib, app, 21)
@@ -292,7 +281,7 @@ func resumePDF(lib *runner.Library) {
 	// Both sections reuse the same logical crop filename. Repeatedly kill
 	// the CLI while the second section is paused and inspect the first.
 	interrupt := func(action string, inspect func(int64)) int64 {
-		worker := startRefresh(root, lib.Runtime.URL, action)
+		worker := startRefresh(app.Root, lib.Runtime.URL, action)
 		defer worker.stop()
 		paused := lib.Runtime.BlockedOCR(worker.cmd.Process.Pid)
 		check.Expect(recoveryCount(db, "ocr_refresh_parts"), 1, "completed PDF sections")
@@ -323,7 +312,7 @@ func resumePDF(lib *runner.Library) {
 	check.Obj(records["pdf:10"])["markdown"] = "Unexpected repeat"
 	check.Obj(records["pdf:11"])["block"] = false
 	lib.Fixtures(records)
-	bulkRefresh(root, lib.Runtime.URL, "--resume")
+	bulkRefresh(app.Root, lib.Runtime.URL, "--resume")
 	expectPublication(db, id, 21)
 	app.Wait(1, 30)
 	after := app.JSON(path)

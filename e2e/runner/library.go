@@ -39,6 +39,11 @@ func newLibrary(root, directory string, docs []fixtures.Document, settings map[s
 	return lib
 }
 
+// Start opens an isolated library using this worker's model fixtures.
+func (l *Library) Start(directory string) *Backend {
+	return Start(filepath.Join(l.Root, directory), l.Runtime.URL)
+}
+
 func (l *Library) Close() {
 	l.Backend.Stop()
 	l.Runtime.Close()

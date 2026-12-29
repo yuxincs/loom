@@ -51,16 +51,8 @@ func providerDisconnect(lib *runner.Library) {
 	}
 }
 
-func expectCancellation(held *fixtures.Release) {
-	select {
-	case <-held.Done:
-	case <-time.After(cancelGrace):
-		check.That(false, "provider request survived client disconnect")
-	}
-}
-
 func stalledEmbedding(lib *runner.Library) {
-	before := len(lib.Runtime.Reranks.Calls())
+	before := lib.Runtime.Reranks.Count()
 	arrived := lib.Runtime.Embeddings.PauseNext()
 	// Keep the embedder stalled for the full backend timeout. Leave 200ms
 	// for local work and loopback on top of the 1300ms provider budget.
@@ -69,10 +61,10 @@ func stalledEmbedding(lib *runner.Library) {
 	app := lib.Backend
 	hits := app.Do(app.SearchRequest(semantic("VIOLET-71")).WithContext(ctx), 200).JSON()
 	top(hits, 1, lib.IDs["bicycle"])
-	check.Expect(len(lib.Runtime.Reranks.Calls()), before, "rerank after stalled embedding")
+	check.Expect(lib.Runtime.Reranks.Count(), before, "rerank after stalled embedding")
 	select {
 	case held := <-arrived:
-		expectCancellation(held)
+		check.Receive(held.Done, cancelGrace, "provider request survived client disconnect")
 	case <-ctx.Done():
 		check.That(false, "stalled embedding exceeded the search budget")
 	}
@@ -94,7 +86,7 @@ func disconnectAt(lib *runner.Library, stage, connection string) {
 		r.Close = connection == "close"
 		return r
 	}
-	expected := len(rt.Reranks.Calls())
+	expected := rt.Reranks.Count()
 	var arrived <-chan *fixtures.Release
 	if stage == "embedding" {
 		arrived = rt.Embeddings.PauseNext()
@@ -121,12 +113,12 @@ func disconnectAt(lib *runner.Library, stage, connection string) {
 		default:
 		}
 		cancel()
-		expectCancellation(held)
+		check.Receive(held.Done, cancelGrace, "provider request survived client disconnect")
 		check.That(<-done != nil, "search returned despite cancellation")
 	case err := <-done:
 		check.That(false, "search ended before the model request: %v", err)
 	}
-	check.Expect(len(rt.Reranks.Calls()), expected, "downstream rerank count")
+	check.Expect(rt.Reranks.Count(), expected, "downstream rerank count")
 	fresh, stop := context.WithTimeout(context.Background(), disconnectDeadline)
 	defer stop()
 	rows := check.Rows(app.Do(request().WithContext(fresh), 200).JSON()["documents"])

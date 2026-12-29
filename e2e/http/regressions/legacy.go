@@ -242,13 +242,12 @@ func legacy(lib *runner.Library) {
 	awaitClosed(request)
 	// Recovery must succeed from saved OCR even after its listener vanishes.
 	service.Close()
-	app = runner.Legacy(root, service.URL, settings)
-	defer app.Stop()
+	app.Restart()
 	app.Wait(1, 10)
 	doc = app.JSON(fmt.Sprintf("/documents/%d", id))
 	check.That(doc["title"] == "Fictional account summary" && doc["content"] == "Lisbon", "mixed provider title recovery")
-	check.Expect(len(provider.Metadata.Calls()), 2, "metadata attempts")
-	check.Expect(len(provider.Embeddings.Calls()), 1, "embedding attempts")
+	check.Expect(provider.Metadata.Count(), 2, "metadata attempts")
+	check.Expect(provider.Embeddings.Count(), 1, "embedding attempts")
 	app.Audit()
 }
 
@@ -296,8 +295,7 @@ func legacyImageImport(root, url string, id int64) {
 		out, err := run(check.String(doc["content"]))
 		check.That(err == nil && strings.Contains(string(out), fmt.Sprintf("attached %d images.", added)), "image import: %v %s", err, out)
 	}
-	app = runner.Legacy(root, url, nil)
-	defer app.Stop()
+	app.Restart()
 	recovered := app.JSON(path)
 	for _, key := range []string{"content", "revision", "images"} {
 		check.Expect(recovered[key], doc[key], "image import preserved "+key)
