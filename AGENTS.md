@@ -23,8 +23,10 @@ documentation in the same commit. Stage only the hunks that belong to it.
 
 Use strict TypeScript for the React app and Vite config in `frontend/`.
 Import API functions and types from `api/generated/core.ts`. Keep UI state
-types with the components that own them. Run `make typecheck` and use
-`make test-web` for browser checks.
+types with the components that own them. Never use `any` in TypeScript,
+including generated clients and tests. Use a specific type or narrow
+`unknown` before use. Run `make lint-ts` and `make typecheck` for static
+checks and `make test-web` for browser checks.
 
 ## Go backend
 

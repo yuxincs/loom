@@ -882,8 +882,13 @@ installation is required. Use `make fmt` to apply gofmt. Run `make lint-fix`
 to apply automatic Go fixes in both build modes, format the sources and
 rerun the Go checks. It exits with an error if any findings remain.
 
-`make lint` also type-checks the Playwright adapter. `make check` adds Go
-module verification, private API validation and both scenario lists.
+`make lint-ts` runs [Oxlint](.oxlintrc.json) across the repository and rejects
+explicit `any` types. `make typecheck` catches implicit `any` in the generated
+client, frontend and Playwright adapter. Both checks run as part of `make lint`
+and `make lint-fix`. The fixer reports `any` without rewriting your code.
+Choose a specific type or narrow `unknown` before use.
+
+`make check` adds Go module verification, private API validation and both scenario lists.
 For intentional HTTP golden changes, run `INSTA_UPDATE=always make test-http`,
 review [the snapshots](e2e/http/regressions/snapshots/), then rerun with updates disabled.
 See [AGENTS.md](AGENTS.md) for the test policy.

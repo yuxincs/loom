@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := build
 
 .PHONY: help setup build backend release api frontend ios run dev models search-models
-.PHONY: check fmt lint lint-fix lint-go typecheck check-api privacy clean
+.PHONY: check fmt lint lint-fix lint-go lint-ts typecheck check-api privacy clean
 .PHONY: test e2e test-http test-web test-ios test-list test-search
 
 E2E := go run ./e2e
@@ -57,13 +57,17 @@ check: lint check-api ## Verify code, modules, the provider contract and both sc
 fmt: ## Format Go sources for all platforms and build modes
 	sh script/lint-go.sh --format
 
-lint: lint-go typecheck ## Check Go and TypeScript
+lint: lint-go lint-ts typecheck ## Lint Go and TypeScript and check types
 
-lint-fix: ## Apply automatic Go fixes, format sources and recheck both build modes
+lint-fix: ## Apply automatic Go fixes and recheck Go and TypeScript
 	sh script/lint-go.sh --fix
+	$(MAKE) lint-ts typecheck
 
 lint-go: ## Check formatting and run golangci-lint on both Go build modes
 	sh script/lint-go.sh
+
+lint-ts: ## Reject explicit any types across the repository
+	frontend/node_modules/.bin/oxlint --config .oxlintrc.json .
 
 typecheck: ## Check the generated client, React frontend and Playwright adapter
 	npm --prefix api run typecheck
