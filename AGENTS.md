@@ -1,5 +1,11 @@
 # Loom
 
+## Commits
+
+Commit each atomic change as soon as it is complete and verified, before
+starting the next change. Include its implementation, related tests and
+documentation in the same commit. Stage only the hunks that belong to it.
+
 ## Git privacy
 
 - Keep private libraries, exports, OCR, queries, embeddings and credentials in ignored locations or outside the checkout. Use only synthetic test documents in Git.
