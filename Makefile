@@ -25,12 +25,11 @@ backend: ## Build backend/bin/loom
 release: BUILD_FLAGS := -trimpath -ldflags="-s -w"
 release: build ## Build with a stripped server binary
 
-api: ## Regenerate the JavaScript and Swift clients and public docs
+api: ## Generate the TypeScript client, JavaScript module, Swift client and public docs
 	npm --prefix api run build
 
-# The frontend's prebuild also generates the JS client. Order these even with -j.
 frontend: api ## Build the React app
-	npm --prefix frontend run build
+	npm --prefix frontend run bundle
 
 ios: api ## Build the unsigned iPhone and iPad app with Xcode
 	xcodebuild -project ios/Loom.xcodeproj -scheme Loom -configuration Release \
@@ -66,7 +65,8 @@ lint-fix: ## Apply automatic Go fixes, format sources and recheck both build mod
 lint-go: ## Check formatting and run golangci-lint on both Go build modes
 	sh script/lint-go.sh
 
-typecheck: ## Type-check the Playwright adapter
+typecheck: ## Check the generated TypeScript client and Playwright adapter
+	npm --prefix api run typecheck
 	npm --prefix e2e/web run typecheck
 
 check-api: ## Validate the private provider contract and examples

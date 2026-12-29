@@ -4,12 +4,15 @@
   "type": "module",
   "scripts": {
     "check:private": "node check-private.mjs",
-    "generate": "node client.mjs && node swift.mjs",
+    "generate:web": "node client.mjs && tsc",
+    "generate": "npm run generate:web && node swift.mjs",
+    "typecheck": "node client.mjs --check && tsc --noEmit",
     "build": "node docs.mjs && npm run generate"
   },
   "devDependencies": {
     "@apidevtools/swagger-parser": "^12.1.0",
     "ajv": "^8.20.0",
-    "swagger-ui-dist": "^5.30.0"
+    "swagger-ui-dist": "^5.30.0",
+    "typescript": "7.1.2"
   }
 }

@@ -1,239 +1,241 @@
 // Generated from api/core.json by client.mjs. Do not edit.
 function url(path, params, query) {
-  const values = params instanceof URLSearchParams ? Object.fromEntries(params) : params;
-  const suffix = new URLSearchParams();
-  for (const name of query) {
-    if (values[name] != null) suffix.set(name, values[name]);
-  }
-  const route = path.replace(/{(\w+)}/g, (_, key) => encodeURIComponent(values[key]));
-  return suffix.size ? route + "?" + suffix : route;
+    const values = params instanceof URLSearchParams ? Object.fromEntries(params) : params;
+    const suffix = new URLSearchParams();
+    for (const name of query) {
+        if (values[name] != null)
+            suffix.set(name, String(values[name]));
+    }
+    const route = path.replace(/{(\w+)}/g, (_, key) => encodeURIComponent(String(values[key])));
+    return suffix.size ? route + "?" + suffix : route;
 }
-
-async function request(path, init, { signal, token } = {}) {
-  const headers = new Headers(init.headers);
-  if (token != null) headers.set("Authorization", "Bearer " + token);
-  const response = await fetch(path, { ...init, signal, headers });
-  if (!response.ok) {
-    const problem = await response.json().catch(() => null);
-    throw new Error(problem?.detail || "Request failed (" + response.status + ")");
-  }
-  if (response.status === 204) return;
-  return response.json();
+async function request(path, init, { baseUrl, signal, token }) {
+    const headers = new Headers(init.headers);
+    if (token != null)
+        headers.set("Authorization", "Bearer " + token);
+    const response = await fetch(baseUrl ? new URL(path, baseUrl) : path, { ...init, signal: signal ?? null, headers });
+    if (!response.ok) {
+        const problem = await response.json().catch(() => null);
+        throw new Error(problem?.detail || "Request failed (" + response.status + ")");
+    }
+    return response;
 }
-
+// Keep path parameters, headers and unrelated object properties out of the JSON body.
+function jsonBody(params, fields) {
+    return JSON.stringify(Object.fromEntries(fields.map(field => [field, params[field]])));
+}
 export function listDocumentsUrl(params = {}) {
-  return url("/api/v1/documents", params, ["collection","ids","sort","offset","limit","duplicates"]);
+    return url("/api/v1/documents", params, ["collection", "ids", "sort", "offset", "limit", "duplicates"]);
 }
-
-export function listDocuments(params = {}, options = {}) {
-  return request(listDocumentsUrl(params), {method: "GET"}, options);
+/** Browse the library */
+export async function listDocuments(params = {}, options = {}) {
+    const response = await request(listDocumentsUrl(params), { method: "GET" }, options);
+    return response.json();
 }
-
-export function addDocumentUrl(params = {}) {
-  return url("/api/v1/documents", params, []);
+export function addDocumentUrl() {
+    return "/api/v1/documents";
 }
-
-export function addDocument(params = {}, options = {}) {
-  const body = new FormData();
-  for (const field of ["file","title"]) {
-    if (params[field] != null) body.append(field, params[field]);
-  }
-  const headers = {};
-  for (const field of ["Idempotency-Key"]) {
-    if (params[field] != null) headers[field] = params[field];
-  }
-  return request(addDocumentUrl(params), {method: "POST", headers, body}, options);
+/** Upload a PDF, PNG, or JPEG up to 32 MiB */
+export async function addDocument(params, options = {}) {
+    const body = new FormData();
+    for (const field of ["file", "title"]) {
+        if (params[field] != null)
+            body.append(field, params[field]);
+    }
+    const headers = new Headers({});
+    if (params["Idempotency-Key"] != null)
+        headers.set("Idempotency-Key", params["Idempotency-Key"]);
+    const response = await request(addDocumentUrl(), { method: "POST", body, headers }, options);
+    return response.json();
 }
-
-export function searchDocumentsUrl(params = {}) {
-  return url("/api/v1/documents/search", params, []);
+export function searchDocumentsUrl() {
+    return "/api/v1/documents/search";
 }
-
-export function searchDocuments(params = {}, options = {}) {
-  const body = JSON.stringify(Object.fromEntries(["q","semantic","collection","ids","sort","offset","limit","duplicates"].map(field => [field, params[field]])));
-  return request(searchDocumentsUrl(params), {method: "POST", headers: {"Content-Type": "application/json"}, body}, options);
+/** Search the library */
+export async function searchDocuments(params, options = {}) {
+    const response = await request(searchDocumentsUrl(), { method: "POST", body: jsonBody(params, ["q", "semantic", "collection", "ids", "sort", "offset", "limit", "duplicates"]), headers: { "Content-Type": "application/json" } }, options);
+    return response.json();
 }
-
-export function reprocessDocumentUrl(params = {}) {
-  return url("/api/v1/documents/{id}/reprocess", params, ["revision"]);
+export function reprocessDocumentUrl(params) {
+    return url("/api/v1/documents/{id}/reprocess", params, ["revision"]);
 }
-
-export function reprocessDocument(params = {}, options = {}) {
-  return request(reprocessDocumentUrl(params), {method: "POST"}, options);
+/** Reprocess one document */
+export async function reprocessDocument(params, options = {}) {
+    const response = await request(reprocessDocumentUrl(params), { method: "POST" }, options);
+    return response.json();
 }
-
-export function editDocumentPagesUrl(params = {}) {
-  return url("/api/v1/documents/{id}/pages", params, []);
+export function editDocumentPagesUrl(params) {
+    return url("/api/v1/documents/{id}/pages", params, []);
 }
-
-export function editDocumentPages(params = {}, options = {}) {
-  const body = JSON.stringify(Object.fromEntries(["revision","pages"].map(field => [field, params[field]])));
-  return request(editDocumentPagesUrl(params), {method: "PUT", headers: {"Content-Type": "application/json"}, body}, options);
+/** Reorder or remove PDF pages */
+export async function editDocumentPages(params, options = {}) {
+    const response = await request(editDocumentPagesUrl(params), { method: "PUT", body: jsonBody(params, ["revision", "pages"]), headers: { "Content-Type": "application/json" } }, options);
+    return response.json();
 }
-
-export function mergeDocumentsUrl(params = {}) {
-  return url("/api/v1/documents/merge", params, []);
+export function mergeDocumentsUrl() {
+    return "/api/v1/documents/merge";
 }
-
-export function mergeDocuments(params = {}, options = {}) {
-  const body = JSON.stringify(Object.fromEntries(["sources","delete_sources"].map(field => [field, params[field]])));
-  const headers = {"Content-Type": "application/json"};
-  for (const field of ["Idempotency-Key"]) {
-    if (params[field] != null) headers[field] = params[field];
-  }
-  return request(mergeDocumentsUrl(params), {method: "POST", headers, body}, options);
+/** Combine documents into a new PDF */
+export async function mergeDocuments(params, options = {}) {
+    const headers = new Headers({ "Content-Type": "application/json" });
+    if (params["Idempotency-Key"] != null)
+        headers.set("Idempotency-Key", params["Idempotency-Key"]);
+    const response = await request(mergeDocumentsUrl(), { method: "POST", body: jsonBody(params, ["sources", "delete_sources"]), headers }, options);
+    return response.json();
 }
-
-export function getDocumentUrl(params = {}) {
-  return url("/api/v1/documents/{id}", params, []);
+export function getDocumentUrl(params) {
+    return url("/api/v1/documents/{id}", params, []);
 }
-
-export function getDocument(params = {}, options = {}) {
-  return request(getDocumentUrl(params), {method: "GET"}, options);
+/** Read metadata and extracted content */
+export async function getDocument(params, options = {}) {
+    const response = await request(getDocumentUrl(params), { method: "GET" }, options);
+    return response.json();
 }
-
-export function deleteDocumentUrl(params = {}) {
-  return url("/api/v1/documents/{id}", params, []);
+export function deleteDocumentUrl(params) {
+    return url("/api/v1/documents/{id}", params, []);
 }
-
-export function deleteDocument(params = {}, options = {}) {
-  return request(deleteDocumentUrl(params), {method: "DELETE"}, options);
+/** Remove a document from the library */
+export async function deleteDocument(params, options = {}) {
+    await request(deleteDocumentUrl(params), { method: "DELETE" }, options);
 }
-
-export function downloadDocumentUrl(params = {}) {
-  return url("/api/v1/documents/{id}/file", params, ["revision","variant"]);
+export function downloadDocumentUrl(params) {
+    return url("/api/v1/documents/{id}/file", params, ["revision", "variant"]);
 }
-
-export function getThumbnailUrl(params = {}) {
-  return url("/api/v1/documents/{id}/thumbnail", params, ["page","width","revision","original"]);
+/** Download the current document file */
+export async function downloadDocument(params, options = {}) {
+    const headers = new Headers({});
+    if (params["Range"] != null)
+        headers.set("Range", params["Range"]);
+    const response = await request(downloadDocumentUrl(params), { method: "GET", headers }, options);
+    return response.blob();
 }
-
-export function getDocumentImageUrl(params = {}) {
-  return url("/api/v1/documents/{id}/images/{imageId}", params, []);
+export function getThumbnailUrl(params) {
+    return url("/api/v1/documents/{id}/thumbnail", params, ["page", "width", "revision", "original"]);
 }
-
-export function getModelSettingsUrl(params = {}) {
-  return url("/api/v1/settings/models", params, []);
+/** Render a document page */
+export async function getThumbnail(params, options = {}) {
+    const response = await request(getThumbnailUrl(params), { method: "GET" }, options);
+    return response.blob();
 }
-
-export function getModelSettings(params = {}, options = {}) {
-  return request(getModelSettingsUrl(params), {method: "GET"}, options);
+export function getDocumentImageUrl(params) {
+    return url("/api/v1/documents/{id}/images/{imageId}", params, []);
 }
-
-export function updateModelSettingsUrl(params = {}) {
-  return url("/api/v1/settings/models", params, []);
+/** Read an image in the document’s OCR text */
+export async function getDocumentImage(params, options = {}) {
+    const response = await request(getDocumentImageUrl(params), { method: "GET" }, options);
+    return response.blob();
 }
-
-export function updateModelSettings(params = {}, options = {}) {
-  const body = JSON.stringify(Object.fromEntries(["ocr","metadata","embedding","rerank"].map(field => [field, params[field]])));
-  return request(updateModelSettingsUrl(params), {method: "PUT", headers: {"Content-Type": "application/json"}, body}, options);
+export function getModelSettingsUrl() {
+    return "/api/v1/settings/models";
 }
-
-export function listWorkflowsUrl(params = {}) {
-  return url("/api/v1/workflows", params, []);
+/** Read model settings for this library */
+export async function getModelSettings(_params = {}, options = {}) {
+    const response = await request(getModelSettingsUrl(), { method: "GET" }, options);
+    return response.json();
 }
-
-export function listWorkflows(params = {}, options = {}) {
-  return request(listWorkflowsUrl(params), {method: "GET"}, options);
+export function updateModelSettingsUrl() {
+    return "/api/v1/settings/models";
 }
-
-export function createWorkflowUrl(params = {}) {
-  return url("/api/v1/workflows", params, []);
+/** Replace all saved model overrides */
+export async function updateModelSettings(params, options = {}) {
+    const response = await request(updateModelSettingsUrl(), { method: "PUT", body: jsonBody(params, ["ocr", "metadata", "embedding", "rerank"]), headers: { "Content-Type": "application/json" } }, options);
+    return response.json();
 }
-
-export function createWorkflow(params = {}, options = {}) {
-  const body = JSON.stringify(Object.fromEntries(["name","trigger","action","enabled"].map(field => [field, params[field]])));
-  return request(createWorkflowUrl(params), {method: "POST", headers: {"Content-Type": "application/json"}, body}, options);
+export function listWorkflowsUrl() {
+    return "/api/v1/workflows";
 }
-
-export function updateWorkflowUrl(params = {}) {
-  return url("/api/v1/workflows/{id}", params, []);
+/** List workflows and delivery status */
+export async function listWorkflows(_params = {}, options = {}) {
+    const response = await request(listWorkflowsUrl(), { method: "GET" }, options);
+    return response.json();
 }
-
-export function updateWorkflow(params = {}, options = {}) {
-  const body = JSON.stringify(Object.fromEntries(["name","trigger","action","enabled"].map(field => [field, params[field]])));
-  return request(updateWorkflowUrl(params), {method: "PUT", headers: {"Content-Type": "application/json"}, body}, options);
+export function createWorkflowUrl() {
+    return "/api/v1/workflows";
 }
-
-export function deleteWorkflowUrl(params = {}) {
-  return url("/api/v1/workflows/{id}", params, []);
+/** Create a workflow for future document uploads */
+export async function createWorkflow(params, options = {}) {
+    const response = await request(createWorkflowUrl(), { method: "POST", body: jsonBody(params, ["name", "trigger", "action", "enabled"]), headers: { "Content-Type": "application/json" } }, options);
+    return response.json();
 }
-
-export function deleteWorkflow(params = {}, options = {}) {
-  return request(deleteWorkflowUrl(params), {method: "DELETE"}, options);
+export function updateWorkflowUrl(params) {
+    return url("/api/v1/workflows/{id}", params, []);
 }
-
-export function retryWorkflowUrl(params = {}) {
-  return url("/api/v1/workflows/{id}/retry", params, []);
+/** Replace a workflow or pause delivery */
+export async function updateWorkflow(params, options = {}) {
+    const response = await request(updateWorkflowUrl(params), { method: "PUT", body: jsonBody(params, ["name", "trigger", "action", "enabled"]), headers: { "Content-Type": "application/json" } }, options);
+    return response.json();
 }
-
-export function retryWorkflow(params = {}, options = {}) {
-  return request(retryWorkflowUrl(params), {method: "POST"}, options);
+export function deleteWorkflowUrl(params) {
+    return url("/api/v1/workflows/{id}", params, []);
 }
-
-export function getMetricsUrl(params = {}) {
-  return url("/api/v1/metrics", params, []);
+/** Remove a workflow and discard its pending and failed deliveries */
+export async function deleteWorkflow(params, options = {}) {
+    await request(deleteWorkflowUrl(params), { method: "DELETE" }, options);
 }
-
-export function getMetrics(params = {}, options = {}) {
-  return request(getMetricsUrl(params), {method: "GET"}, options);
+export function retryWorkflowUrl(params) {
+    return url("/api/v1/workflows/{id}/retry", params, []);
 }
-
-export function recordSearchLatencyUrl(params = {}) {
-  return url("/api/v1/metrics/search", params, []);
+/** Requeue failed deliveries for a workflow */
+export async function retryWorkflow(params, options = {}) {
+    await request(retryWorkflowUrl(params), { method: "POST" }, options);
 }
-
-export function recordSearchLatency(params = {}, options = {}) {
-  const body = JSON.stringify(Object.fromEntries(["duration_ms"].map(field => [field, params[field]])));
-  return request(recordSearchLatencyUrl(params), {method: "POST", headers: {"Content-Type": "application/json"}, body}, options);
+export function getMetricsUrl() {
+    return "/api/v1/metrics";
 }
-
-export function listCollectionsUrl(params = {}) {
-  return url("/api/v1/collections", params, []);
+/** Read development latency percentiles */
+export async function getMetrics(_params = {}, options = {}) {
+    const response = await request(getMetricsUrl(), { method: "GET" }, options);
+    return response.json();
 }
-
-export function listCollections(params = {}, options = {}) {
-  return request(listCollectionsUrl(params), {method: "GET"}, options);
+export function recordSearchLatencyUrl() {
+    return "/api/v1/metrics/search";
 }
-
-export function createCollectionUrl(params = {}) {
-  return url("/api/v1/collections", params, []);
+/** Record the time from submitting a search to displaying results */
+export async function recordSearchLatency(params, options = {}) {
+    await request(recordSearchLatencyUrl(), { method: "POST", body: jsonBody(params, ["duration_ms"]), headers: { "Content-Type": "application/json" } }, options);
 }
-
-export function createCollection(params = {}, options = {}) {
-  const body = JSON.stringify(Object.fromEntries(["name","description"].map(field => [field, params[field]])));
-  return request(createCollectionUrl(params), {method: "POST", headers: {"Content-Type": "application/json"}, body}, options);
+export function listCollectionsUrl() {
+    return "/api/v1/collections";
 }
-
-export function updateCollectionUrl(params = {}) {
-  return url("/api/v1/collections/{id}", params, []);
+/** List collections, member counts and pending matches */
+export async function listCollections(_params = {}, options = {}) {
+    const response = await request(listCollectionsUrl(), { method: "GET" }, options);
+    return response.json();
 }
-
-export function updateCollection(params = {}, options = {}) {
-  const body = JSON.stringify(Object.fromEntries(["name","description"].map(field => [field, params[field]])));
-  return request(updateCollectionUrl(params), {method: "PUT", headers: {"Content-Type": "application/json"}, body}, options);
+export function createCollectionUrl() {
+    return "/api/v1/collections";
 }
-
-export function deleteCollectionUrl(params = {}) {
-  return url("/api/v1/collections/{id}", params, []);
+/** Create a manual or smart collection */
+export async function createCollection(params, options = {}) {
+    const response = await request(createCollectionUrl(), { method: "POST", body: jsonBody(params, ["name", "description"]), headers: { "Content-Type": "application/json" } }, options);
+    return response.json();
 }
-
-export function deleteCollection(params = {}, options = {}) {
-  return request(deleteCollectionUrl(params), {method: "DELETE"}, options);
+export function updateCollectionUrl(params) {
+    return url("/api/v1/collections/{id}", params, []);
 }
-
-export function addCollectionDocumentUrl(params = {}) {
-  return url("/api/v1/collections/{id}/documents/{documentId}", params, []);
+/** Replace a collection’s name and description */
+export async function updateCollection(params, options = {}) {
+    const response = await request(updateCollectionUrl(params), { method: "PUT", body: jsonBody(params, ["name", "description"]), headers: { "Content-Type": "application/json" } }, options);
+    return response.json();
 }
-
-export function addCollectionDocument(params = {}, options = {}) {
-  return request(addCollectionDocumentUrl(params), {method: "PUT"}, options);
+export function deleteCollectionUrl(params) {
+    return url("/api/v1/collections/{id}", params, []);
 }
-
-export function removeCollectionDocumentUrl(params = {}) {
-  return url("/api/v1/collections/{id}/documents/{documentId}", params, []);
+/** Delete a collection and keep all documents */
+export async function deleteCollection(params, options = {}) {
+    await request(deleteCollectionUrl(params), { method: "DELETE" }, options);
 }
-
-export function removeCollectionDocument(params = {}, options = {}) {
-  return request(removeCollectionDocumentUrl(params), {method: "DELETE"}, options);
+export function addCollectionDocumentUrl(params) {
+    return url("/api/v1/collections/{id}/documents/{documentId}", params, []);
+}
+/** Add a document to a collection */
+export async function addCollectionDocument(params, options = {}) {
+    await request(addCollectionDocumentUrl(params), { method: "PUT" }, options);
+}
+export function removeCollectionDocumentUrl(params) {
+    return url("/api/v1/collections/{id}/documents/{documentId}", params, []);
+}
+/** Remove a document from a collection */
+export async function removeCollectionDocument(params, options = {}) {
+    await request(removeCollectionDocumentUrl(params), { method: "DELETE" }, options);
 }

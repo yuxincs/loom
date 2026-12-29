@@ -3,9 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "prebuild": "node ../api/client.mjs",
-    "predev": "node ../api/client.mjs",
-    "build": "vite build",
+    "predev": "npm --prefix ../api run generate:web",
+    "build": "npm --prefix ../api run generate:web && npm run bundle",
+    "bundle": "vite build",
     "dev": "vite"
   },
   "dependencies": {

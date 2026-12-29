@@ -156,6 +156,11 @@ on completion, failure or interruption. A [build helper](build.go) owns
 the shared backend executable. It removes its temporary directory when
 the launcher exits, even if the launcher was forcibly terminated.
 
+The web worker builds the [TypeScript client](../api/generated/core.ts) from
+the public contract in its temporary library. The [client checks](web/regressions/client.spec.ts)
+use that build to upload a PDF, replay the upload, browse, search, read a byte
+range and delete the document. The compiler also checks invalid request shapes.
+
 The [HTTP workflow checks](http/regressions/workflows.go) deliver signed
 events to a loopback receiver and restart a disposable server during delivery.
 They also check which deliveries survive when a Core 4.1 workflow reconnects.

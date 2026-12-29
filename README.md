@@ -7,7 +7,7 @@ Run commands from the repository root.
 | --- | --- | --- |
 | [backend](backend/README.md) | 127.0.0.1:8020 | One Go process for documents, SQLite, OCR orchestration, search, background jobs, frontend and public docs |
 | Model providers | Configurable per task | Region recognition, optional title generation, embeddings and reranking |
-| [api](api/) | Local build | OpenAPI contracts for clients and model providers, generated JavaScript and Swift clients, public Swagger UI |
+| [api](api/) | Local build | OpenAPI contracts for clients and model providers, generated TypeScript and Swift clients, public Swagger UI |
 | frontend | Local build | React library, reader, PDF editing, merging, search and upload |
 | [iOS](ios/README.md) | iPhone and iPad | Native SwiftUI library, PDF reader and editor, merging, scanner and uploads |
 
@@ -42,9 +42,26 @@ build products while keeping dependencies, models and library data.
 on the host. Only local scan processing needs this step. Builds and E2E tests
 run without weights or ONNX Runtime. SQLite with FTS5 comes with the Go module.
 
-`make api` reads [api/core.json](api/core.json) and updates
-`api/generated/core.js`, `ios/Loom/Networking/Core.generated.swift` and
-`api/dist/`. To supply your own AI service, implement the roles you need from
+`make api` reads [api/core.json](api/core.json) and generates the
+[TypeScript client](api/generated/core.ts), the Swift client in
+`ios/Loom/Networking/Core.generated.swift` and public docs in `api/dist/`.
+It compiles the TypeScript client to `api/generated/core.js` for the React app.
+`make typecheck` checks for stale generated TypeScript and type-checks the
+client and web tests.
+
+TypeScript callers can import the same module as the React app. Requests
+use the current browser origin by default. In Node, pass `{ baseUrl }` as the
+second argument. The same options object accepts a bearer `token` and an
+`AbortSignal` in `signal`.
+
+```ts
+import { searchDocuments, type DocumentPage } from "./api/generated/core.js";
+
+const page: DocumentPage = await searchDocuments({ q: "hotel receipt", limit: 5 });
+for (const doc of page.documents) console.log(doc.title);
+```
+
+To supply your own AI service, implement the roles you need from
 [api/ai.json](api/ai.json) and [configure their endpoints](backend/README.md#provider-configuration).
 Loom validates that contract separately and keeps it out of public docs and clients.
 Use `make run` for the Go server. For live web updates, run `make dev` in

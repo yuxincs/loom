@@ -9,7 +9,7 @@ if (!root || !existsSync(join(root, '.test-only'))) throw Error('Run go run ./e2
 const repo = resolve(import.meta.dirname, '../..');
 const library = join(root, 'library');
 for (const [project, sources] of [
-  ['api', ['package.json', 'core.json', 'ai.json', 'client.mjs', 'public.mjs', 'swift.mjs', 'docs.mjs', 'check-private.mjs']],
+  ['api', ['package.json', 'tsconfig.json', 'core.json', 'ai.json', 'client.mjs', 'public.mjs', 'swift.mjs', 'docs.mjs', 'check-private.mjs']],
   ['frontend', ['package.json', 'index.html', 'src', 'vite.config.js']],
 ]) {
   const source = join(repo, project);
@@ -27,6 +27,10 @@ for (const [project, sources] of [
       throw new Error(project + ' ' + target + ' failed');
     }
   };
-  if (project === 'api') run('check:private');
-  run('build');
+  if (project === 'api') {
+    run('check:private');
+    run('build');
+  } else {
+    run('bundle');
+  }
 }

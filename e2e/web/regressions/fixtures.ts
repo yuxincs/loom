@@ -5,6 +5,7 @@ import { test as base, expect } from '../test.js';
 import { createHash } from 'node:crypto';
 import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { DocumentDetail } from '../../../api/generated/core.js';
 import { checkedIds, root } from '../harness.js';
 
 // Playwright discovers diagnostics before the shared driver uploads anything.
@@ -17,7 +18,6 @@ export const plan = {
 };
 
 type RecordData = { pages: number; markdown: string; [field: string]: unknown };
-type DocumentDetail = { id: number; revision: string; title: string; status: string; processing_stage?: string };
 const fixtures = join(root, 'fixtures.json');
 const docs = '/api/v1/documents';
 
