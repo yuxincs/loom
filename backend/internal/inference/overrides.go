@@ -70,13 +70,10 @@ func (c *Client) Settings(input Overrides) map[string]any {
 		"rerank":    map[string]string{"model": c.rerank.model, "score": score},
 	}
 	legacy := []string{}
-	for _, item := range []struct {
-		name string
-		e    endpoint
-	}{{"ocr", c.ocr}, {"metadata", c.metadata}, {"embedding", c.embedding}, {"rerank", c.rerank}} {
-		if item.e.legacy {
-			legacy = append(legacy, item.name)
-			delete(effective, item.name)
+	for _, role := range c.roles(input) {
+		if role.endpoint.legacy {
+			legacy = append(legacy, role.name)
+			delete(effective, role.name)
 		}
 	}
 	return map[string]any{"effective": effective, "overrides": input, "legacy_roles": legacy}

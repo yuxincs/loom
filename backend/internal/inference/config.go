@@ -25,10 +25,37 @@ type embeddingSpace struct {
 	identity, query, passage string
 }
 
-// An explicit empty value can disable a model or clear a prefix.
-func env(name, fallback string) string {
-	if value, ok := os.LookupEnv(name); ok {
-		return value
+type modelRole struct {
+	name     string
+	endpoint *endpoint
+	fallback string
+	optional bool
+	override *string
+}
+
+// Use the same role order and rules when loading defaults, applying overrides
+// and reporting which roles are managed by a legacy provider.
+func (c *Client) roles(input Overrides) []modelRole {
+	var embedding, rerank *string
+	if input.Embedding != nil {
+		embedding = &input.Embedding.Model
+	}
+	if input.Rerank != nil {
+		rerank = &input.Rerank.Model
+	}
+	return []modelRole{
+		{"ocr", &c.ocr, "minicpm-ocr", false, input.OCR},
+		{"metadata", &c.metadata, "", true, input.Metadata},
+		{"embedding", &c.embedding, defaultEmbedding, false, embedding},
+		{"rerank", &c.rerank, "bge-reranker-v2-m3", true, rerank},
+	}
+}
+
+// Only omitted settings inherit defaults. An explicit empty string can
+// disable a model or clear a prefix.
+func valueOr[T any](value *T, fallback T) T {
+	if value != nil {
+		return *value
 	}
 	return fallback
 }
@@ -51,34 +78,36 @@ func checkName(name string, optional bool) error {
 	return nil
 }
 
-func (e embeddingSelection) resolve(defaults *embeddingSpace) (embeddingSpace, error) {
-	alias := strings.ToLower(e.Model)
-	qwen3 := strings.Contains(alias, "qwen3-embedding")
+func (e embeddingSelection) resolve(defaults *Client) (embeddingSpace, error) {
 	var out embeddingSpace
-	out.Dimensions = 2560
-	if alias == defaultEmbedding || alias == "qwen3-embedding:0.6b" {
-		out.Dimensions = 1024
-	}
-	out.identity = e.Model + "/l2-v1"
-	if qwen3 {
-		out.query = qwenQuery
-		out.identity = e.Model + "/last-l2-v1"
-	}
+	// Prefix limits apply to saved overrides, not deployment defaults.
 	if defaults != nil {
-		out = *defaults
+		for _, prefix := range []*string{e.Query, e.Passage} {
+			if prefix != nil && (len(*prefix) > 4096 || strings.ContainsRune(*prefix, '\x00')) {
+				return out, errors.New("Embedding prefixes must contain at most 4096 bytes and no NUL")
+			}
+		}
 	}
-	if e.Dimensions != nil {
-		out.Dimensions = *e.Dimensions
+	if defaults != nil && e.Model == defaults.embedding.model {
+		out = defaults.space
+	} else {
+		alias := strings.ToLower(e.Model)
+		out.Dimensions = 2560
+		if alias == defaultEmbedding || alias == "qwen3-embedding:0.6b" {
+			out.Dimensions = 1024
+		}
+		out.identity = e.Model + "/l2-v1"
+		if strings.Contains(alias, "qwen3-embedding") {
+			out.query = qwenQuery
+			out.identity = e.Model + "/last-l2-v1"
+		}
 	}
+	out.Dimensions = valueOr(e.Dimensions, out.Dimensions)
 	if out.Dimensions < 1 || out.Dimensions > 65536 {
 		return out, errors.New("Expected 1 to 65536 embedding dimensions")
 	}
-	if e.Query != nil {
-		out.query = *e.Query
-	}
-	if e.Passage != nil {
-		out.passage = *e.Passage
-	}
+	out.query = valueOr(e.Query, out.query)
+	out.passage = valueOr(e.Passage, out.passage)
 	if !utf8.ValidString(out.passage) || !utf8.ValidString(out.query) {
 		return out, errors.New("Invalid UTF-8 in embedding prefix")
 	}
@@ -142,15 +171,9 @@ func Load() (*Client, error) {
 		return nil, err
 	}
 	c := &Client{smallBatches: &atomic.Bool{}, fixtureBase: base}
-	for _, role := range []struct {
-		e           *endpoint
-		name, model string
-	}{
-		{&c.ocr, "OCR", "minicpm-ocr"}, {&c.metadata, "METADATA", ""},
-		{&c.embedding, "EMBEDDING", defaultEmbedding}, {&c.rerank, "RERANK", "bge-reranker-v2-m3"},
-	} {
-		key := "LOOM_" + role.name + "_"
-		e := role.e
+	for _, role := range c.roles(Overrides{}) {
+		key := "LOOM_" + strings.ToUpper(role.name) + "_"
+		e := role.endpoint
 		e.base, e.legacy, e.token = base, legacy, shared
 		if override, ok := os.LookupEnv(key + "URL"); ok {
 			e.base, err = providerURL(override, key+"URL")
@@ -165,12 +188,17 @@ func Load() (*Client, error) {
 				return nil, err
 			}
 		}
-		e.model = env(key+"MODEL", role.model)
-		if err = checkName(e.model, e == &c.metadata || e == &c.rerank); err != nil {
+		e.model = valueOr(optionalEnv(key+"MODEL"), role.fallback)
+		if err = checkName(e.model, role.optional); err != nil {
 			return nil, err
 		}
 	}
-	spec := embeddingSelection{Model: c.embedding.model, Identity: optionalEnv("LOOM_EMBEDDING_ID"), Query: optionalEnv("LOOM_EMBEDDING_QUERY_PREFIX"), Passage: optionalEnv("LOOM_EMBEDDING_PASSAGE_PREFIX")}
+	spec := embeddingSelection{
+		Model:    c.embedding.model,
+		Identity: optionalEnv("LOOM_EMBEDDING_ID"),
+		Query:    optionalEnv("LOOM_EMBEDDING_QUERY_PREFIX"),
+		Passage:  optionalEnv("LOOM_EMBEDDING_PASSAGE_PREFIX"),
+	}
 	if value, ok := os.LookupEnv("LOOM_EMBEDDING_DIMENSIONS"); ok {
 		n, err := strconv.Atoi(value)
 		if err != nil {
@@ -182,7 +210,7 @@ func Load() (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.concurrency, err = strconv.Atoi(env("LOOM_OCR_CONCURRENCY", "1"))
+	c.concurrency, err = strconv.Atoi(valueOr(optionalEnv("LOOM_OCR_CONCURRENCY"), "1"))
 	if err != nil || c.concurrency < 1 || c.concurrency > 64 {
 		return nil, errors.New("Invalid LOOM_OCR_CONCURRENCY")
 	}
@@ -200,55 +228,29 @@ func Load() (*Client, error) {
 // requested selection. Loading tolerates overrides for newly legacy roles.
 func (defaults *Client) SelectModels(input Overrides, loading bool) (*Client, error) {
 	c := *defaults
-	apply := func(e *endpoint, name *string, optional bool) error {
-		if name == nil {
-			return nil
+	for _, role := range c.roles(input) {
+		e := role.endpoint
+		if role.override == nil || loading && e.legacy {
+			continue
 		}
 		if e.legacy {
-			if loading {
-				return nil
-			}
-			return errors.New("Legacy providers select their own models")
+			return nil, errors.New("Legacy providers select their own models")
 		}
-		if err := checkName(*name, optional); err != nil {
-			return err
-		}
-		e.model = *name
-		return nil
-	}
-	if err := apply(&c.ocr, input.OCR, false); err != nil {
-		return nil, err
-	}
-	if err := apply(&c.metadata, input.Metadata, true); err != nil {
-		return nil, err
-	}
-	if spec := input.Embedding; spec != nil {
-		if err := apply(&c.embedding, &spec.Model, false); err != nil {
+		if err := checkName(*role.override, role.optional); err != nil {
 			return nil, err
 		}
-		if !c.embedding.legacy {
-			for _, prefix := range []*string{spec.Query, spec.Passage} {
-				if prefix != nil && (len(*prefix) > 4096 || strings.ContainsRune(*prefix, '\x00')) {
-					return nil, errors.New("Embedding prefixes must contain at most 4096 bytes and no NUL")
-				}
-			}
-			var base *embeddingSpace
-			if c.embedding.model == defaults.embedding.model {
-				base = &defaults.space
-			}
-			var err error
-			c.space, err = spec.resolve(base)
+		e.model = *role.override
+		switch e {
+		case &c.embedding:
+			space, err := input.Embedding.resolve(defaults)
 			if err != nil {
 				return nil, err
 			}
-		}
-	}
-	if spec := input.Rerank; spec != nil {
-		if err := apply(&c.rerank, &spec.Model, true); err != nil {
-			return nil, err
-		}
-		if !c.rerank.legacy && spec.Score != nil {
-			c.logits = *spec.Score == "logit"
+			c.space = space
+		case &c.rerank:
+			if score := input.Rerank.Score; score != nil {
+				c.logits = *score == "logit"
+			}
 		}
 	}
 	return &c, nil
