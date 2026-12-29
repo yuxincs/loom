@@ -1,24 +1,47 @@
-// Package webhook posts signed JSON events to destinations configured on the server.
+// Package webhook stores private destinations and posts signed JSON events.
 package webhook
 
 import (
 	"crypto/sha256"
-	"encoding/json"
-	"errors"
 	"net/netip"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
 
-	"github.com/yuxincs/loom/backend/internal/jsonutil"
+	"github.com/yuxincs/loom/backend/internal/problem"
 )
 
 // Target keeps the destination and optional signing key out of workflow definitions.
 type Target struct {
 	url    string
+	host   string
 	secret []byte
+}
+
+// Summary is the only part of a saved receiver that clients can read.
+type Summary struct {
+	Host   string `json:"host"`
+	Signed bool   `json:"signed"`
+}
+
+func (t Target) Summary() Summary {
+	return Summary{Host: t.host, Signed: len(t.secret) > 0}
+}
+
+func NewTarget(address, secret string) (Target, error) {
+	u, err := url.Parse(address)
+	if err != nil || !validURL(address, u) {
+		return Target{}, problem.New(problem.Invalid, "Use an HTTPS URL or a loopback IP address without credentials or a fragment")
+	}
+	if secret != "" && strings.TrimSpace(secret) == "" {
+		return Target{}, problem.New(problem.Invalid, "A signing secret cannot be only whitespace")
+	}
+	return Target{url: address, host: u.Host, secret: []byte(secret)}, nil
+}
+
+func (t Target) WithSecret(secret string) (Target, error) {
+	return NewTarget(t.url, secret)
 }
 
 // Binding changes when a URL changes. Rotating only the signing key preserves deliveries.
@@ -27,37 +50,8 @@ func (t Target) Binding() []byte {
 	return hash[:]
 }
 
-var validAlias = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
-
-// Parse accepts a map of aliases to {url, secret?}. Never echo configuration
-// values or URL parsing errors. Even a path or query can contain a credential.
-func Parse(raw string) (map[string]Target, error) {
-	targets := make(map[string]Target)
-	if raw == "" {
-		return targets, nil
-	}
-	var config jsonutil.Fields
-	if err := json.Unmarshal([]byte(raw), &config); err != nil {
-		return nil, errors.New("LOOM_WEBHOOKS must be a JSON object of named webhook targets")
-	}
-	for name := range config {
-		var fields jsonutil.Fields
-		var address, secret string
-		if !validAlias.MatchString(name) || !config.Read(name, &fields) || !fields.Read("url", &address) ||
-			!validURL(address) {
-			return nil, errors.New("Invalid LOOM_WEBHOOKS target. Use an alias of 1–64 letters, digits, dots, underscores or hyphens and an HTTPS or loopback URL")
-		}
-		if len(fields) > 1 && (len(fields) != 2 || !fields.Read("secret", &secret) || strings.TrimSpace(secret) == "") {
-			return nil, errors.New("Each LOOM_WEBHOOKS target accepts only a URL and an optional nonempty signing secret")
-		}
-		targets[name] = Target{url: address, secret: []byte(secret)}
-	}
-	return targets, nil
-}
-
-func validURL(raw string) bool {
-	u, err := url.Parse(raw)
-	if err != nil || u.Hostname() == "" || u.User != nil || strings.Contains(raw, "#") ||
+func validURL(raw string, u *url.URL) bool {
+	if u.Hostname() == "" || u.User != nil || strings.Contains(raw, "#") ||
 		strings.IndexFunc(raw, unicode.IsSpace) >= 0 || strings.HasSuffix(u.Host, ":") {
 		return false
 	}

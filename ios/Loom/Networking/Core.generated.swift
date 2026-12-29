@@ -246,11 +246,36 @@ struct WebhookAction: Codable, Equatable, Sendable {
     var target: String
 }
 
+struct WebhookCreateAction: Codable, Equatable, Sendable {
+    var type: String
+    var url: String
+    var secret: String?
+}
+
+struct WorkflowCreateInput: Codable, Equatable, Sendable {
+    var name: String
+    var trigger: String
+    var action: WebhookCreateAction
+    var enabled: Bool
+}
+
+struct WebhookActionInput: Codable, Equatable, Sendable {
+    var type: String
+    var target: String?
+    var url: String?
+    var secret: String?
+}
+
 struct WorkflowInput: Codable, Equatable, Sendable {
     var name: String
     var trigger: String
-    var action: WebhookAction
+    var action: WebhookActionInput
     var enabled: Bool
+}
+
+struct WorkflowWebhook: Codable, Equatable, Sendable {
+    var host: String
+    var signed: Bool
 }
 
 struct Workflow: Codable, Equatable, Sendable, Identifiable {
@@ -258,6 +283,7 @@ struct Workflow: Codable, Equatable, Sendable, Identifiable {
     var name: String
     var trigger: String
     var action: WebhookAction
+    var webhook: WorkflowWebhook?
     var enabled: Bool
     var available: Bool
     var pending: Int
@@ -269,6 +295,7 @@ struct Workflow: Codable, Equatable, Sendable, Identifiable {
         case name
         case trigger
         case action
+        case webhook
         case enabled
         case available
         case pending
@@ -516,11 +543,11 @@ extension LoomAPI {
         return try decode(WorkflowList.self, from: data)
     }
 
-    func createWorkflow(name: String, trigger: String, action: WebhookAction, enabled: Bool) async throws -> Workflow {
+    func createWorkflow(name: String, trigger: String, action: WebhookCreateAction, enabled: Bool) async throws -> Workflow {
         let data = try await request(
             "POST",
             path: "/api/v1/workflows",
-            body: .json(WorkflowInput(name: name, trigger: trigger, action: action, enabled: enabled))
+            body: .json(WorkflowCreateInput(name: name, trigger: trigger, action: action, enabled: enabled))
         )
         return try decode(Workflow.self, from: data)
     }
@@ -529,7 +556,7 @@ extension LoomAPI {
         id: Int64,
         name: String,
         trigger: String,
-        action: WebhookAction,
+        action: WebhookActionInput,
         enabled: Bool
     ) async throws -> Workflow {
         let data = try await request(

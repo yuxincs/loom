@@ -3,11 +3,10 @@
 package workflow
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
-	"maps"
-	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -26,6 +25,11 @@ const (
 type Action struct {
 	Type   string `json:"type"`
 	Target string `json:"target"`
+
+	// Only accepted on writes. A nil secret keeps the current key when
+	// editing by reference, while an explicit empty string removes it.
+	URL    string  `json:"-"`
+	Secret *string `json:"-"`
 }
 
 type Definition struct {
@@ -38,82 +42,65 @@ type Definition struct {
 type Workflow struct {
 	ID int64 `json:"id"`
 	Definition
-	Available       bool    `json:"available"`
-	Pending         int     `json:"pending"`
-	Failed          int     `json:"failed"`
-	LastDeliveredAt *string `json:"last_delivered_at"`
+	Webhook         *webhook.Summary `json:"webhook,omitempty"`
+	Available       bool             `json:"available"`
+	Pending         int              `json:"pending"`
+	Failed          int              `json:"failed"`
+	LastDeliveredAt *string          `json:"last_delivered_at"`
 }
 
 type List struct {
+	// Core 4.1 clients require this field, even with no shared receivers.
 	Targets   []string   `json:"webhook_targets"`
 	Workflows []Workflow `json:"workflows"`
 }
 
-type destination struct {
-	target webhook.Target
-	wake   worker.Signal
-}
-
 type Store struct {
 	write, reads *sql.DB
-	targets      map[string]destination
+	vault        *webhook.Vault
+	wake         worker.Signal
 }
 
-func New(write, reads *sql.DB) *Store {
-	return &Store{write: write, reads: reads}
+func New(dir string, write, reads *sql.DB) *Store {
+	return &Store{write: write, reads: reads, vault: webhook.NewVault(dir), wake: worker.NewSignal()}
 }
 
-// Init refreshes availability once under the exclusive library lock. A
-// changed URL must be explicitly approved by saving the workflow again.
-func (s *Store) Init(raw string) error {
-	targets, err := webhook.Parse(raw)
-	if err != nil {
-		return err
-	}
-	s.targets = make(map[string]destination, len(targets))
-	for name, target := range targets {
-		s.targets[name] = destination{target: target, wake: worker.NewSignal()}
-	}
+// Init refreshes availability under the exclusive library lock before delivery starts.
+func (s *Store) Init() error {
 	return db.Transaction(s.write, func(tx *sql.Tx) error {
-		if err := db.ExecAll(tx, db.Schema("workflows.sql"), "UPDATE workflows SET available=0 WHERE available"); err != nil {
+		if err := db.ExecAll(tx, db.Schema("workflows.sql")); err != nil {
 			return err
 		}
-		for name, target := range targets {
-			if _, err := tx.Exec("UPDATE workflows SET available=1 WHERE action_kind=? AND target=? AND target_hash=?", Webhook, name, target.Binding()); err != nil {
-				return err
-			}
-		}
-		return nil
+		return s.refreshBindings(tx)
 	})
 }
 
 const summary = `SELECT id,name,trigger_kind,action_kind,target,enabled,available,last_delivered_at,
     (SELECT count(*) FROM workflow_deliveries WHERE workflow_id=w.id AND retry_at IS NOT NULL),
-    (SELECT count(*) FROM workflow_deliveries WHERE workflow_id=w.id AND retry_at IS NULL)
-    FROM workflows w`
+    (SELECT count(*) FROM workflow_deliveries WHERE workflow_id=w.id AND retry_at IS NULL),
+    h.configuration FROM workflows w LEFT JOIN workflow_webhooks h ON h.workflow_id=w.id`
 
-func (w *Workflow) scan(row interface{ Scan(...any) error }) error {
-	return row.Scan(&w.ID, &w.Name, &w.Trigger, &w.Action.Type, &w.Action.Target, &w.Enabled, &w.Available, &w.LastDeliveredAt, &w.Pending, &w.Failed)
+func (s *Store) scan(row db.Scanner) (Workflow, error) {
+	var w Workflow
+	var config []byte
+	err := row.Scan(&w.ID, &w.Name, &w.Trigger, &w.Action.Type, &w.Action.Target, &w.Enabled, &w.Available, &w.LastDeliveredAt, &w.Pending, &w.Failed, &config)
+	if err != nil || config == nil {
+		return w, err
+	}
+	w.Webhook = &webhook.Summary{}
+	if w.Available {
+		target, err := s.vault.Open(w.Action.Target, config)
+		if err != nil {
+			return Workflow{}, err
+		}
+		*w.Webhook = target.Summary()
+	}
+	return w, nil
 }
 
 func (s *Store) List(ctx context.Context) (List, error) {
-	rows, err := s.reads.QueryContext(ctx, summary+" ORDER BY name,id")
-	if err != nil {
-		return List{}, err
-	}
-	defer rows.Close()
-	out := List{Targets: slices.Sorted(maps.Keys(s.targets)), Workflows: []Workflow{}}
-	if out.Targets == nil {
-		out.Targets = []string{}
-	}
-	for rows.Next() {
-		var w Workflow
-		if err := w.scan(rows); err != nil {
-			return List{}, err
-		}
-		out.Workflows = append(out.Workflows, w)
-	}
-	return out, rows.Err()
+	items, err := db.SelectContext(ctx, s.reads, s.scan, summary+" ORDER BY name,id")
+	return List{Targets: []string{}, Workflows: items}, err
 }
 
 var errMissing = problem.New(problem.NotFound, "Workflow not found")
@@ -125,18 +112,18 @@ func (s *Store) Save(id *int64, d Definition) (Workflow, error) {
 	if d.Name == "" || utf8.RuneCountInString(d.Name) > 100 || strings.IndexFunc(d.Name, unicode.IsControl) >= 0 {
 		return Workflow{}, problem.New(problem.Invalid, "Use a workflow name of 1 to 100 characters")
 	}
-	dest, ok := s.targets[d.Action.Target]
-	if d.Trigger != DocumentUploaded || d.Action.Type != Webhook || !ok {
-		return Workflow{}, problem.New(problem.Invalid, "Choose a configured webhook for document uploads")
+	if d.Trigger != DocumentUploaded || d.Action.Type != Webhook {
+		return Workflow{}, problem.New(problem.Invalid, "Expected a webhook for document uploads")
 	}
 	var result Workflow
 	err := db.Transaction(s.write, func(tx *sql.Tx) error {
 		var key int64
-		var reset bool
+		var old binding
 		if id != nil {
 			key = *id
-			err := tx.QueryRow(`SELECT NOT available OR target<>? OR action_kind<>? OR trigger_kind<>?
-			    FROM workflows WHERE id=?`, d.Action.Target, d.Action.Type, d.Trigger, key).Scan(&reset)
+			err := tx.QueryRow(`SELECT w.target,w.target_hash,h.configuration FROM workflows w
+				LEFT JOIN workflow_webhooks h ON h.workflow_id=w.id WHERE w.id=?`, key).
+				Scan(&old.ref, &old.hash, &old.config)
 			if errors.Is(err, sql.ErrNoRows) {
 				return errMissing
 			}
@@ -144,8 +131,17 @@ func (s *Store) Save(id *int64, d Definition) (Workflow, error) {
 				return err
 			}
 		}
-		conflict, err := db.Exists(tx, `SELECT 1 FROM workflows WHERE id IS NOT ? AND
-		    (name=? OR (trigger_kind=? AND action_kind=? AND target=?))`, id, d.Name, d.Trigger, d.Action.Type, d.Action.Target)
+		dest, err := s.bind(tx, d.Action, old)
+		if err != nil {
+			return err
+		}
+		// A 4.1 workflow has only a URL fingerprint. Preserve its queue when
+		// the owner enters the same address and gets a new receiver reference.
+		reset := id != nil && !bytes.Equal(old.hash, dest.hash)
+		conflict, err := db.Exists(tx, `SELECT 1 FROM workflows w LEFT JOIN workflow_webhooks h ON h.workflow_id=w.id
+		    WHERE w.id IS NOT ? AND (name=? OR (trigger_kind=? AND action_kind=?
+		    AND target_hash=? AND h.workflow_id IS NOT NULL))`,
+			id, d.Name, d.Trigger, d.Action.Type, dest.hash)
 		if err != nil {
 			return err
 		}
@@ -159,16 +155,22 @@ func (s *Store) Save(id *int64, d Definition) (Workflow, error) {
 		}
 		if id == nil {
 			err = tx.QueryRow(`INSERT INTO workflows(name,trigger_kind,action_kind,target,target_hash,enabled,available)
-			    VALUES (?,?,?,?,?,?,1) RETURNING id`, d.Name, d.Trigger, d.Action.Type, d.Action.Target, dest.target.Binding(), d.Enabled).Scan(&key)
+			    VALUES (?,?,?,?,?,?,1) RETURNING id`, d.Name, d.Trigger, d.Action.Type, dest.ref, dest.hash, d.Enabled).Scan(&key)
 		} else {
 			_, err = tx.Exec(`UPDATE workflows SET name=?,trigger_kind=?,action_kind=?,target=?,target_hash=?,enabled=?,available=1,
 			    last_delivered_at=CASE WHEN ? THEN NULL ELSE last_delivered_at END WHERE id=?`,
-				d.Name, d.Trigger, d.Action.Type, d.Action.Target, dest.target.Binding(), d.Enabled, reset, key)
+				d.Name, d.Trigger, d.Action.Type, dest.ref, dest.hash, d.Enabled, reset, key)
 		}
 		if err != nil {
 			return err
 		}
-		return result.scan(tx.QueryRow(summary+" WHERE id=?", key))
+		if !bytes.Equal(old.config, dest.config) {
+			if err = dest.persist(tx, key); err != nil {
+				return err
+			}
+		}
+		result, err = s.scan(tx.QueryRow(summary+" WHERE w.id=?", key))
+		return err
 	})
 	if err == nil {
 		s.Wake()
@@ -177,12 +179,8 @@ func (s *Store) Save(id *int64, d Definition) (Workflow, error) {
 }
 
 func (s *Store) Delete(id int64) error {
-	removed, err := db.Changed(s.write.Exec("DELETE FROM workflows WHERE id=?", id))
-	if err != nil {
+	if err := db.RequireChange(s.write, errMissing, "DELETE FROM workflows WHERE id=?", id); err != nil {
 		return err
-	}
-	if !removed {
-		return errMissing
 	}
 	s.Wake()
 	return nil

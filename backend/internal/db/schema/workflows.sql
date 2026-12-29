@@ -1,5 +1,5 @@
--- Only a server-defined alias and a fingerprint of its destination are durable.
--- Reusing an alias for another URL must never redirect existing deliveries.
+-- Each rule has an opaque receiver ID. The URL fingerprint prevents a
+-- destination change from redirecting existing deliveries.
 CREATE TABLE IF NOT EXISTS workflows (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL COLLATE NOCASE UNIQUE CHECK (length(name) BETWEEN 1 AND 100),
@@ -11,6 +11,13 @@ CREATE TABLE IF NOT EXISTS workflows (
     available INTEGER NOT NULL CHECK (available IN (0, 1)),
     last_delivered_at TEXT,
     UNIQUE (trigger_kind, action_kind, target)
+);
+
+-- Webhook credentials supplied through the UI belong to exactly one workflow.
+-- The encrypted value includes the entire URL, including its path and query.
+CREATE TABLE IF NOT EXISTS workflow_webhooks (
+    workflow_id INTEGER PRIMARY KEY REFERENCES workflows(id) ON DELETE CASCADE,
+    configuration BLOB NOT NULL CHECK (length(configuration) > 0)
 );
 
 -- A delivery's ID and body stay fixed across retries and process restarts.

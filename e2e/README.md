@@ -158,9 +158,12 @@ the launcher exits, even if the launcher was forcibly terminated.
 
 The [HTTP workflow checks](http/regressions/workflows.go) deliver signed
 events to a loopback receiver and restart a disposable server during delivery.
-The [browser checks](web/regressions/workflows.spec.ts) use temporary
-[webhook destinations](web/webhooks.go) to exercise the retry button with
-an actual failed delivery. The fixture build rejects remote webhook targets.
+They also check which deliveries survive when a Core 4.1 workflow reconnects.
+The [receiver checks](http/regressions/webhook_destinations.go) cover
+encrypted storage, key recovery and retargeting. The
+[browser checks](web/regressions/workflows.spec.ts) configure loopback
+receivers in the form and retry failed deliveries. The fixture build
+rejects remote webhook targets.
 
 | Adapter | Invocation | What `search` observes |
 | --- | --- | --- |

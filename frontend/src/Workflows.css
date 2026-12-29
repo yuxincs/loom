@@ -27,13 +27,22 @@
   font-size: 13px;
   font-weight: 550;
 }
-.workflow-dialog select {
-  appearance: auto;
-  margin-top: -7px;
-  padding: 11px 9px;
-  width: 100%;
-  border-radius: 8px;
-  border: 1px solid #ced8d4;
+.workflow-host {
+  overflow-wrap: anywhere;
+  font-weight: 550;
+}
+.workflow-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.workflow-field button {
+  flex: none;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--accent);
+  margin: -7px -6px -7px 0;
 }
 .workflow-list {
   margin: -4px;
@@ -99,6 +108,7 @@
 @media (max-width: 400px) {
   .workflow-dialog form {
     padding: 16px;
+    gap: 14px;
   }
   .workflow-rule {
     gap: 4px;

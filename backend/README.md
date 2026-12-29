@@ -68,63 +68,76 @@ recovery, embedding migration and exclusion of stale private docs.
 
 ## Upload webhooks
 
-Core 4.1 adds workflows to the [client API](../api/core.json). A workflow
-associates a trigger with an action. The first trigger is `document.uploaded`
-and the first action sends an HTTP POST to a named webhook.
+Loom can send an HTTP POST when a new upload commits. The
+[client API](../api/core.json) supports workflow rules since Core 4.1
+and receiver URLs supplied through the web app since Core 4.2.
 
 ### Configure destinations
 
-Set `LOOM_WEBHOOKS` to a JSON object in the server environment and restart
-Core. Each key is a destination alias of 1–64 ASCII letters, digits, dots,
-underscores or hyphens. Each value has a required `url` and an optional
-nonempty `secret` for signing. For example, this configuration allows one
-local receiver and one HTTPS receiver.
+In the local web app, open **Workflows → New workflow**. Supply the name,
+webhook URL and optional signing secret in the same form. The receiver
+belongs to the workflow and works as soon as you save it. Deleting the
+workflow also deletes its stored receiver and queued events.
 
-```json
-{
-  "local": { "url": "http://127.0.0.1:8050/uploads" },
-  "archive": { "url": "https://hooks.example.org/loom" }
-}
-```
+Use HTTPS outside a literal loopback IP address. Loom rejects addresses
+with embedded credentials or fragments, ignores proxy environment variables
+and never follows redirects. Use a separate signing secret for each receiver.
 
-Use HTTPS outside a literal loopback IP address. URLs with embedded username
-or password fields or fragments are rejected. Loom ignores proxy environment
-variables and never follows redirects. Keep the configuration in the server's
-private environment, especially if a URL contains a token. Use a separate
-signing secret for each receiver. Neither URLs nor secrets appear in SQLite
-or the client API. Every device with full library access can manage rules
-using the configured aliases.
+Loom encrypts the complete URL and optional secret together in SQLite using
+AES-256-GCM. The first saved receiver creates a random, owner-only
+`webhook.key` in the library directory. Back it up securely. The key protects
+credentials in a database copy, and anyone with both files can decrypt them.
+If the key is missing or unreadable at startup, affected workflows hold
+queued events and skip new uploads. Restore the matching key with mode
+`0600` and restart Loom to resume them.
+
+### Reconnect a Core 4.1 workflow
+
+Core 4.1 stored only a fingerprint of each URL in the library. These rules
+hold queued deliveries and skip new uploads until you edit them in
+**Workflows**. Enter the original URL and any signing secret to keep the
+queue. Saving a different URL discards pending and failed deliveries.
 
 ### Create a workflow
 
-Use **Workflows** in the web sidebar or send this request to the local server.
+For example, replace the sample URL with your receiver and send this request
+to the local server.
 
 ```sh
 curl -X POST http://127.0.0.1:8020/api/v1/workflows \
   -H 'Content-Type: application/json' \
-  -d '{"name":"Notify archive","trigger":"document.uploaded","action":{"type":"webhook","target":"archive"},"enabled":true}'
+  -d '{"name":"Notify archive","trigger":"document.uploaded","action":{"type":"webhook","url":"https://hooks.example.org/loom"},"enabled":true}'
 ```
+
+Only the trusted loopback listener without a device token accepts `action.url`
+or `action.secret`. Devices can edit a rule by sending its current
+`action.target` to retain the receiver. Responses show the receiver's host
+and signing status. The full address and signing secret are write-only.
+
+On update, send the current `action.target` to preserve the receiver.
+Omit `action.secret` to keep its signing key,
+provide a new key to rotate it, or send an empty string to disable signing.
+To replace a receiver, supply `action.url` instead of `action.target`.
+A URL without a secret always configures unsigned delivery.
 
 | Operation | Effect |
 | --- | --- |
-| `GET /api/v1/workflows` | Lists destination aliases and rules with availability, pending and failed counts, and last successful delivery. |
+| `GET /api/v1/workflows` | Lists rules with receiver status, pending and failed counts, and last successful delivery. |
 | `POST /api/v1/workflows` | Creates a rule for future uploads. Each name and each trigger, action and destination combination must be unique. |
 | `PUT /api/v1/workflows/{id}` | Replaces the rule. Setting `enabled` to false holds pending deliveries and skips subsequent uploads until reenabled. |
 | `POST /api/v1/workflows/{id}/retry` | Reschedules failed deliveries for an enabled, available rule. No body is needed. |
 | `DELETE /api/v1/workflows/{id}` | Deletes the workflow and all its queued and failed deliveries. |
 
-A missing alias or a change to its URL makes a rule unavailable. New uploads
-skip the rule. Restoring the original URL resumes queued deliveries. Explicitly
-saving a rule with the new destination discards deliveries for the old one.
-Changing just the signing secret preserves the queue. Deleting a document
-also removes its deliveries. Requests already in flight may still arrive.
+Changing the receiver URL discards deliveries for the old address. Changing
+only the signing secret preserves the queue. Deleting a document removes
+its deliveries. Requests already in flight may still arrive.
 
 ### Receive an event
 
 Each enabled, available rule gets one durable delivery in the transaction
 that accepts a new multipart upload. Delivery begins after commit,
-independently of OCR and indexing. Each configured destination has its own
-worker so a slow receiver cannot delay the others. An example body follows.
+independently of OCR and indexing. Loom sends one request at a time per
+workflow and can deliver to different receivers concurrently. An example body follows.
 
 ```json
 {

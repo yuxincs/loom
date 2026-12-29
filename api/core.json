@@ -3,7 +3,7 @@
   "info": {
     "title": "Loom Core",
     "description": "Manage and search documents under /api/v1. Send search terms only in the JSON body of POST /api/v1/documents/search. The HTTPS API requires a device bearer token on every request. The loopback HTTP listener also accepts requests without credentials for the local app. Both listeners reject invalid credentials and cross-site browser requests. Collections are optional. A collection with a description automatically gathers relevant documents.",
-    "version": "4.1.0"
+    "version": "4.2.0"
   },
   "security": [
     {
@@ -1067,11 +1067,11 @@
     "/api/v1/workflows": {
       "get": {
         "operationId": "listWorkflows",
-        "summary": "List workflows, delivery status and configured webhook targets",
-        "description": "Targets are aliases defined on the server in LOOM_WEBHOOKS. URLs and signing secrets stay on the server.",
+        "summary": "List workflows and delivery status",
+        "description": "Each saved receiver shows the host and whether signing is enabled. Responses never include full receiver URLs or signing secrets.",
         "responses": {
           "200": {
-            "description": "Workflows and webhook target aliases for this library",
+            "description": "Workflows for this library",
             "content": {
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/WorkflowList" }
@@ -1086,12 +1086,13 @@
       "post": {
         "operationId": "createWorkflow",
         "summary": "Create a workflow for future document uploads",
-        "description": "An enabled document.uploaded workflow queues a DocumentUploadedEvent when Loom commits a new upload, before OCR. Duplicate uploads, idempotent replays, imports, edits, merges and reprocessing skip this trigger. Receivers should deduplicate retries using the event ID.",
+        "description": "Supply action.url and an optional action.secret on the local listener without a device token. An enabled document.uploaded workflow queues a DocumentUploadedEvent when Loom commits a new upload, before OCR. Duplicate uploads, idempotent replays, imports, edits, merges and reprocessing skip this trigger. Receivers should deduplicate retries using the event ID.",
+        "security": [],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/WorkflowInput" }
+              "schema": { "$ref": "#/components/schemas/WorkflowCreateInput" }
             }
           }
         },
@@ -1106,9 +1107,10 @@
           },
           "400": { "$ref": "#/components/responses/InvalidWorkflow" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
-          "403": { "$ref": "#/components/responses/Forbidden" },
+          "403": { "$ref": "#/components/responses/WorkflowForbidden" },
           "409": { "$ref": "#/components/responses/WorkflowConflict" },
-          "500": { "$ref": "#/components/responses/InternalError" }
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/WebhookKeyUnavailable" }
         }
       }
     },
@@ -1116,7 +1118,7 @@
       "put": {
         "operationId": "updateWorkflow",
         "summary": "Replace a workflow or pause delivery",
-        "description": "Disabling a workflow pauses pending deliveries and skips new uploads. Reenabling resumes the queue. Changing targets discards existing pending and failed deliveries. If a target URL changes on the server, saving the workflow again binds it to the new URL and discards deliveries for the previous URL.",
+        "description": "Send the current action.target to keep the saved receiver. Omit action.secret to keep signing unchanged, set it to a new key to rotate it or send an empty string to disable signing. Sending action.url replaces the receiver and its signing configuration. Only the local listener without a device token accepts a URL or secret. Changing the URL discards pending and failed deliveries. Reconnecting with the same URL or changing only the secret preserves them. Disabling pauses pending deliveries and skips new uploads until reenabled.",
         "parameters": [
           {
             "in": "path", "name": "id", "required": true, "description": "Workflow ID",
@@ -1142,10 +1144,11 @@
           },
           "400": { "$ref": "#/components/responses/InvalidWorkflow" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
-          "403": { "$ref": "#/components/responses/Forbidden" },
+          "403": { "$ref": "#/components/responses/WorkflowForbidden" },
           "404": { "$ref": "#/components/responses/WorkflowMissing" },
           "409": { "$ref": "#/components/responses/WorkflowConflict" },
-          "500": { "$ref": "#/components/responses/InternalError" }
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/WebhookKeyUnavailable" }
         }
       },
       "delete": {
@@ -2018,7 +2021,76 @@
             "minLength": 1,
             "maxLength": 64,
             "pattern": "^[A-Za-z0-9._-]+$",
-            "description": "Use an alias from webhook_targets returned by listWorkflows."
+            "description": "Opaque reference scoped to this workflow. Return it in action.target to keep the saved receiver when editing."
+          }
+        }
+      },
+      "WebhookCreateAction": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "url"],
+        "properties": {
+          "type": { "type": "string", "enum": ["webhook"] },
+          "url": {
+            "type": "string", "format": "uri", "minLength": 1, "writeOnly": true,
+            "description": "HTTPS receiver URL. HTTP is allowed only for a literal loopback IP address. User information and fragments are forbidden."
+          },
+          "secret": {
+            "type": "string", "format": "password", "writeOnly": true, "pattern": "^$|\\S",
+            "description": "Optional HMAC-SHA256 signing key. Omit for unsigned delivery."
+          }
+        }
+      },
+      "WorkflowCreateInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "trigger", "action", "enabled"],
+        "properties": {
+          "name": {
+            "type": "string", "minLength": 1, "maxLength": 100,
+            "description": "Workflow name, unique in this library after trimming whitespace."
+          },
+          "trigger": { "type": "string", "enum": ["document.uploaded"] },
+          "action": { "$ref": "#/components/schemas/WebhookCreateAction" },
+          "enabled": { "type": "boolean" }
+        },
+        "example": {
+          "name": "Notify archive",
+          "trigger": "document.uploaded",
+          "action": { "type": "webhook", "url": "https://hooks.example.org/loom" },
+          "enabled": true
+        }
+      },
+      "WebhookActionInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type"],
+        "oneOf": [
+          { "required": ["target"] },
+          { "required": ["url"] }
+        ],
+        "properties": {
+          "type": { "type": "string", "enum": ["webhook"] },
+          "target": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9._-]+$",
+            "description": "Return this workflow's current action.target to keep its saved receiver. Omit when supplying a URL."
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "minLength": 1,
+            "writeOnly": true,
+            "description": "HTTPS receiver URL for this workflow. HTTP is allowed only for a literal loopback IP address. User information and fragments are forbidden. Omit target and provide a new secret if signing is desired."
+          },
+          "secret": {
+            "type": "string",
+            "format": "password",
+            "writeOnly": true,
+            "pattern": "^$|\\S",
+            "description": "HMAC-SHA256 signing key. Omit with a URL for unsigned delivery. When keeping a saved receiver, omit to keep its key or pass an empty string to remove it."
           }
         }
       },
@@ -2034,13 +2106,13 @@
             "description": "Workflow name, unique in this library after trimming whitespace."
           },
           "trigger": { "type": "string", "enum": ["document.uploaded"] },
-          "action": { "$ref": "#/components/schemas/WebhookAction" },
+          "action": { "$ref": "#/components/schemas/WebhookActionInput" },
           "enabled": { "type": "boolean" }
         },
         "example": {
           "name": "Notify archive",
           "trigger": "document.uploaded",
-          "action": { "type": "webhook", "target": "archive" },
+          "action": { "type": "webhook", "url": "https://hooks.example.org/loom" },
           "enabled": true
         }
       },
@@ -2052,10 +2124,19 @@
           "name": { "type": "string", "minLength": 1, "maxLength": 100 },
           "trigger": { "type": "string", "enum": ["document.uploaded"] },
           "action": { "$ref": "#/components/schemas/WebhookAction" },
+          "webhook": {
+            "type": "object",
+            "description": "Absent for older workflows that need a receiver URL. If a saved receiver is unavailable, host is empty and the signing status is unknown.",
+            "required": ["host", "signed"],
+            "properties": {
+              "host": { "type": "string", "description": "Receiver hostname or IP address with its port if specified." },
+              "signed": { "type": "boolean", "description": "Whether Loom signs requests to this receiver. Ignore if unavailable." }
+            }
+          },
           "enabled": { "type": "boolean" },
           "available": {
             "type": "boolean",
-            "description": "False if the target alias is missing or its configured URL has changed."
+            "description": "False if the receiver is missing or cannot be opened. These workflows hold queued deliveries and skip new uploads."
           },
           "pending": {
             "type": "integer", "minimum": 0,
@@ -2077,7 +2158,9 @@
         "properties": {
           "webhook_targets": {
             "type": "array",
-            "uniqueItems": true,
+            "description": "Always empty. Retained for Core 4.1 clients.",
+            "deprecated": true,
+            "maxItems": 0,
             "items": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9._-]+$" }
           },
           "workflows": { "type": "array", "items": { "$ref": "#/components/schemas/Workflow" } }
@@ -2332,7 +2415,13 @@
         }
       },
       "InvalidWorkflow": {
-        "description": "Invalid workflow or unknown webhook target",
+        "description": "Invalid workflow, receiver URL or receiver reference",
+        "content": {
+          "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+        }
+      },
+      "WorkflowForbidden": {
+        "description": "Cross-site browser request, disallowed host or an attempt to supply a webhook URL or signing secret with a device token.",
         "content": {
           "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
         }
@@ -2344,7 +2433,13 @@
         }
       },
       "WorkflowConflict": {
-        "description": "Another workflow uses this name or the same combination of trigger, action and target.",
+        "description": "Another workflow uses this name or destination, or the current receiver cannot be edited until its key is restored.",
+        "content": {
+          "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+        }
+      },
+      "WebhookKeyUnavailable": {
+        "description": "The library cannot securely store a receiver. Check webhook.key and the library directory permissions.",
         "content": {
           "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
         }

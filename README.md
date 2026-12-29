@@ -200,8 +200,9 @@ Core writes the modified version under a temporary name, checks the current
 revision again and renames it atomically. It syncs the directory before
 clearing the task. Startup retries interrupted work. Core rebuilds missing
 modified files on startup or download, using the stored page corrections.
-Keep the database, originals, revisions and OCR images
-together in backups. The modified directory can be rebuilt.
+Keep the database, originals, revisions and OCR images together in backups.
+If you configured [webhooks](#upload-workflows) through the web app, also
+back up the library's `webhook.key` securely. The modified directory can be rebuilt.
 
 ### Duplicate documents
 
@@ -330,17 +331,15 @@ every receipt. The hashes remain for future retries.
 
 ### Upload workflows
 
-Loom can send a webhook whenever a new file is uploaded. Workflows are off
-by default. Choose a receiver you trust and configure a name for it when
-starting the server. Replace the example URL with your receiver.
-
-```sh
-LOOM_WEBHOOKS='{"archive":{"url":"https://hooks.example.org/loom"}}' make run
-```
-
-In the web sidebar, open **Workflows → New workflow**. Enter a name, select
-**archive**, and click **Create**. Upload a new file, then reopen **Workflows**
+In the web sidebar, open **Workflows → New workflow**. Enter a name and
+the HTTPS URL of a receiver you trust. If it checks signatures, enter its
+signing secret. Select **Create** and upload a new file. Reopen **Workflows**
 to see the last successful delivery or retry failures.
+
+Changes take effect immediately. Loom shows the saved host and signing
+status. To change the address, edit the workflow and choose **Replace URL**.
+Enter a new secret if the new receiver expects signatures. Changing the
+destination discards pending and failed deliveries for the old address.
 
 Loom queues `document.uploaded` when it accepts the file. Delivery is independent
 of OCR. The event includes the document ID, MIME type and page count. File
@@ -348,9 +347,11 @@ contents, OCR text, titles, filesystem paths and device credentials stay out of
 the request. Identical uploads, request replays, imports, edits, merges and
 reprocessing skip this trigger.
 
-The server keeps receiver URLs and optional signing keys private. See the
-[webhook contract](backend/README.md#upload-webhooks) for signing, retries
-and API configuration.
+Loom encrypts saved URLs and signing secrets with a key in the library's
+`webhook.key` file. To reconnect an older workflow that has no saved URL,
+edit it and enter the original URL and any signing secret. This keeps queued
+deliveries. See the [webhook contract](backend/README.md#upload-webhooks)
+for signing, key recovery, retries and API configuration.
 
 ### Collections
 

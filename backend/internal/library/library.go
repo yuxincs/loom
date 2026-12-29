@@ -74,7 +74,7 @@ func Open(ctx context.Context, dir string) (*Library, error) {
 		Metrics:     metrics.New(write, reads),
 		Devices:     device.New(write, reads),
 		Models:      models,
-		Workflows:   workflow.New(write, reads),
+		Workflows:   workflow.New(dir, write, reads),
 	}
 	l.recognizer = processing.NewRecognizer(l.Images)
 	l.Documents = document.New(document.Dependencies{

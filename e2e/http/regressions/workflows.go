@@ -8,8 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -52,12 +50,7 @@ func (calls webhookReceiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (calls webhookReceiver) next(path string, workflowID int64, doc Object, key string) webhookRequest {
-	var call webhookRequest
-	select {
-	case call = <-calls:
-	case <-time.After(10 * time.Second):
-		check.That(false, "missing webhook for document %v", doc["id"])
-	}
+	call := check.Receive(calls, 10*time.Second, "missing webhook for document %v", doc["id"])
 	r := call.req
 	check.That(r.Method == "POST" && r.URL.RequestURI() == path, "unexpected webhook request")
 	check.That(r.Header.Get("Authorization") == "" && r.Header.Get("Cookie") == "", "forwarded client credentials")
@@ -87,24 +80,12 @@ func (calls webhookReceiver) next(path string, workflowID int64, doc Object, key
 	return call
 }
 
-func checkWebhookConfiguration(lib *runner.Library) {
-	root := filepath.Join(lib.Root, "invalid-webhooks")
-	check.OK(os.MkdirAll(root, 0700))
-	for _, raw := range []string{
-		`{"archive":{"url":"https://receiver.invalid/private-route","secret":"synthetic-key"}}`,
-		`{"archive":{"url":"http://127.0.0.1/private-route#fragment"}}`,
-		`{"archive":{"url":"http://127.0.0.1/private-route","secret":""}}`,
-		`{"archive":{"url":"http://127.0.0.1/private-route","url":"http://127.0.0.1/other"}}`,
-	} {
-		cmd := runner.Isolated(runner.Binary(), root)
-		cmd.Env = append(cmd.Env, "LOOM_BIND="+runner.Address(), "LOOM_INFERENCE_URL="+lib.Runtime.URL, "LOOM_WEBHOOKS="+raw)
-		stderr := rejectedStartup(cmd)
-		check.That(strings.Contains(stderr, "LOOM_WEBHOOKS") && !strings.Contains(stderr, "private-route") && !strings.Contains(stderr, "synthetic-key"), "expected a redacted webhook configuration error")
-	}
+func webhookRule(name string, action Object) Object {
+	action["type"] = "webhook"
+	return Object{"name": name, "enabled": true, "trigger": "document.uploaded", "action": action}
 }
 
 func workflows(lib *runner.Library) {
-	checkWebhookConfiguration(lib)
 	const path = "/workflows"
 	empty := Object{"webhook_targets": []string{}, "workflows": []Object{}}
 	check.Expect(lib.Backend.JSON(path), empty, "workflows are opt-in")
@@ -116,51 +97,45 @@ func workflows(lib *runner.Library) {
 	mux.Handle("/", calls)
 	server := httptest.NewServer(mux)
 	defer server.Close()
-	root := filepath.Join(lib.Root, "workflows")
 	webhookKey := "synthetic-key"
-	start := func(destination string) *runner.Backend {
-		targets := Object{
-			"archive": Object{"url": server.URL + destination, "secret": webhookKey},
-			"mirror":  Object{"url": server.URL + "/mirror"},
-		}
-		return runner.Configured(root, lib.Runtime.URL, map[string]string{"LOOM_WEBHOOKS": string(check.JSON(targets))})
+	app := lib.Start("workflows")
+	defer app.Stop()
+	archiveRule := func(route string) Object {
+		return webhookRule("Archive", Object{"url": server.URL + route, "secret": webhookKey})
 	}
-	app := start("/archive")
-	defer func() { app.Stop() }()
-	empty["webhook_targets"] = []string{"archive", "mirror"}
-	check.Expect(app.JSON(path), empty, "only target aliases are public")
-	rule := func(name, target string, enabled bool) Object {
-		return Object{"name": name, "enabled": enabled, "trigger": "document.uploaded", "action": Object{"type": "webhook", "target": target}}
+	app.Send("POST", path, webhookRule("Unknown", Object{"target": "archive"}), 400)
+	for _, name := range []string{"  ", strings.Repeat("a", 101)} {
+		app.Send("POST", path, webhookRule(name, Object{"url": server.URL}), 400)
 	}
-	active := rule("Archive", "archive", true)
-	app.Send("POST", path, rule("Unknown", server.URL, true), 400)
-	app.Send("POST", path, rule("  ", "archive", true), 400)
-	app.Send("POST", path, rule(strings.Repeat("a", 101), "archive", true), 400)
-	invalid := rule("Invalid", "archive", true)
+	invalid := archiveRule("/archive")
 	invalid["url"] = server.URL
 	app.Send("POST", path, invalid, 400)
-	invalid = rule("Invalid", "archive", true)
+	invalid = archiveRule("/archive")
 	invalid["trigger"] = "document.edited"
 	app.Send("POST", path, invalid, 400)
-	invalid = rule("Invalid", "archive", true)
-	check.Obj(invalid["action"])["url"] = server.URL
-	app.Send("POST", path, invalid, 400)
-	created := app.Send("POST", path, active, 201)
+	created := app.Send("POST", path, archiveRule("/archive"), 201)
 	id := check.Int(created["id"])
 	item := fmt.Sprintf("%s/%d", path, id)
-	expected := rule("Archive", "archive", true)
+	ref := check.String(check.Obj(created["action"])["target"])
+	expected := webhookRule("Archive", Object{"target": ref})
 	expected["id"], expected["available"], expected["last_delivered_at"] = id, true, nil
 	expected["pending"], expected["failed"] = 0, 0
+	expected["webhook"] = Object{"host": server.Listener.Addr().String(), "signed": true}
 	check.Expect(created, expected, "new workflow")
 	legacy := app.Get(path)
 	legacy.URL.Path = "/api/workflows"
 	check.Expect(app.Do(legacy, 200).JSON()["workflows"], []Object{created}, "workflow API alias")
-	app.Send("POST", path, rule("Another", "archive", true), 409)
-	app.Send("POST", path, rule("Archive", "mirror", true), 409)
+	app.Send("POST", path, archiveRule("/mirror"), 409)
 	current := func() Object {
 		rows := check.Rows(app.JSON(path)["workflows"])
 		check.That(len(rows) == 1 && check.Int(rows[0]["id"]) == id, "missing persisted workflow")
 		return rows[0]
+	}
+	enable := func(enabled bool) {
+		row := current()
+		input := webhookRule(check.String(row["name"]), check.Obj(row["action"]))
+		input["enabled"] = enabled
+		app.Send("PUT", item, input, 200)
 	}
 	settled := func(failed int64) {
 		runner.Until("webhook acknowledgement", func() bool {
@@ -170,7 +145,7 @@ func workflows(lib *runner.Library) {
 		check.Expect(len(calls)+len(mirrors), 0, "unexpected webhook or redirect")
 	}
 
-	device := api.Create(root, "Upload client")
+	device := api.Create(app.Root, "Upload client")
 	ledger := lib.Doc("ledger")
 	upload := func() *http.Request {
 		req := bearer(deviceUpload(app, ledger, "client-key", "Private title"), device)
@@ -214,17 +189,17 @@ func workflows(lib *runner.Library) {
 
 	// A new signing key can authenticate the original event after restart.
 	// A redirect must stop delivery until the operator explicitly retries.
-	app.Stop()
 	webhookKey += "-rotated"
-	app = start("/archive")
+	app.Send("PUT", item, webhookRule("Archive", Object{"target": ref, "secret": webhookKey}), 200)
+	app.Restart()
 	retry().reply <- 307
 	settled(1)
-	app.Send("PUT", item, rule("Archive", "archive", false), 200)
+	enable(false)
 	app.Send("POST", item+"/retry", nil, 409)
 	march := app.UploadDetail(lib.Doc("march"))
 	app.Wait(2, 10)
 	settled(1)
-	app.Send("PUT", item, active, 200)
+	enable(true)
 	app.Send("POST", item+"/retry", nil, 204)
 	retry().reply <- 204
 	settled(0)
@@ -239,20 +214,37 @@ func workflows(lib *runner.Library) {
 	app.Wait(3, 10)
 	settled(0)
 
-	// Repointing an alias must not forward an outstanding event to its new
-	// owner. The operator explicitly saves the binding for future uploads.
+	// Recreate the previous schema with a real in-flight event and URL
+	// fingerprint. The server cannot deliver until a user supplies the URL.
+	upgrade := func() {
+		app.Stop()
+		old := recoveryDB(app)
+		defer old.Close()
+		check.Must(old.Exec("DROP TABLE workflow_webhooks"))
+		check.Must(old.Exec("UPDATE workflows SET target='archive' WHERE id=?", id))
+		check.OK(old.Close())
+		app.Restart()
+		row := current()
+		absent(row, "webhook")
+		check.Expect(row["available"], false, "unconfigured legacy workflow")
+		check.Expect(row["pending"], 1, "held legacy delivery")
+		app.Send("POST", item+"/retry", nil, 409)
+		app.Send("PUT", item, webhookRule("Archive", Object{"target": "archive"}), 400)
+	}
 	scan := app.UploadDetail(lib.Doc("january"))
-	calls.next("/archive", id, scan, webhookKey)
-	app.Stop()
-	app = start("/replacement")
-	check.Expect(current()["available"], false, "changed webhook address")
-	app.Send("POST", item+"/retry", nil, 409)
-	check.Expect(app.Send("PUT", item, active, 200)["available"], true, "rebound target")
+	original := calls.next("/archive", id, scan, webhookKey)
+	upgrade()
+	check.Expect(app.Send("PUT", item, archiveRule("/archive"), 200)["available"], true, "restored receiver")
+	replayed := calls.next("/archive", id, scan, webhookKey)
+	check.That(bytes.Equal(replayed.body, original.body), "upgrade changed the pending event")
+	// A different receiver must never inherit the old event.
+	upgrade()
+	app.Send("PUT", item, archiveRule("/replacement"), 200)
 	settled(0)
 	hotel := app.UploadDetail(lib.Doc("hotel"))
 	calls.next("/replacement", id, hotel, webhookKey).reply <- 400
 	settled(1)
-	app.Send("PUT", item, rule("Mirror", "mirror", true), 200)
+	app.Send("PUT", item, webhookRule("Mirror", Object{"url": server.URL + "/mirror"}), 200)
 	settled(0)
 	bike := app.UploadDetail(lib.Doc("bicycle"))
 	mirrors.next("/mirror", id, bike, "").reply <- 400
@@ -262,7 +254,7 @@ func workflows(lib *runner.Library) {
 
 	// Both receivers must get the event before either replies. A slow
 	// destination cannot keep a different workflow from completing.
-	archive := check.Int(app.Send("POST", path, active, 201)["id"])
+	archive := check.Int(app.Send("POST", path, archiveRule("/replacement"), 201)["id"])
 	bike = app.UploadDetail(lib.Doc("bicycle"))
 	slow := mirrors.next("/mirror", id, bike, "")
 	fast := calls.next("/replacement", archive, bike, webhookKey)
@@ -281,12 +273,11 @@ func workflows(lib *runner.Library) {
 
 	// Pause while the request is outstanding. A restart keeps the queue,
 	// and re-enabling it resumes with the same event and no new upload.
-	app.Send("PUT", item, rule("Mirror", "mirror", false), 200)
-	app.Stop()
-	app = start("/replacement")
+	enable(false)
+	app.Restart()
 	check.Expect(current()["pending"], 1, "paused delivery survived restart")
 	check.Expect(current()["enabled"], false, "pause survived restart")
-	app.Send("PUT", item, rule("Mirror", "mirror", true), 200)
+	enable(true)
 	resumed := mirrors.next("/mirror", id, bike, "")
 	check.That(bytes.Equal(slow.body, resumed.body), "paused delivery changed")
 	resumed.reply <- 204

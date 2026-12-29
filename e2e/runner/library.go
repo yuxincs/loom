@@ -25,7 +25,7 @@ type Library struct {
 	Runtime *fixtures.Runtime
 }
 
-func newLibrary(root, directory string, docs []fixtures.Document, settings map[string]string, prepare func(*Library)) *Library {
+func newLibrary(root, directory string, docs []fixtures.Document, prepare func(*Library)) *Library {
 	lib := &Library{Root: root, Docs: docs, IDs: make(map[string]int64), Uploads: make(map[string]string), Runtime: fixtures.Start()}
 	ready := false
 	defer func() {
@@ -33,7 +33,7 @@ func newLibrary(root, directory string, docs []fixtures.Document, settings map[s
 			lib.Close()
 		}
 	}()
-	lib.Backend = Configured(filepath.Join(root, directory), lib.Runtime.URL, settings)
+	lib.Backend = lib.Start(directory)
 	prepare(lib)
 	ready = true
 	return lib
@@ -51,7 +51,7 @@ func (l *Library) Close() {
 
 // Populate the model replies and picker files only. Each client must perform
 // the actual uploads against its own initially empty library.
-func ForScenarios(root, directory string, suite *Suite, settings map[string]string) *Library {
+func ForScenarios(root, directory string, suite *Suite) *Library {
 	var docs []fixtures.Document
 	if len(suite.Sources) == 0 {
 		docs = fixtures.Generate()
@@ -60,7 +60,7 @@ func ForScenarios(root, directory string, suite *Suite, settings map[string]stri
 			docs = append(docs, s.Load())
 		}
 	}
-	return newLibrary(root, directory, docs, settings, func(l *Library) {
+	return newLibrary(root, directory, docs, func(l *Library) {
 		uploads := filepath.Join(root, "uploads")
 		check.OK(os.MkdirAll(uploads, 0700))
 		setup := suite.Scenarios[0]
@@ -87,7 +87,7 @@ func ForScenarios(root, directory string, suite *Suite, settings map[string]stri
 
 // Only HTTP-specific diagnostics may seed an independent library.
 func ForRegressions(root string) *Library {
-	return newLibrary(root, "regressions", fixtures.Generate(), nil, func(l *Library) {
+	return newLibrary(root, "regressions", fixtures.Generate(), func(l *Library) {
 		l.Fixtures(nil)
 		for _, doc := range l.Docs {
 			l.IDs[doc.Name] = l.Backend.Upload(doc)

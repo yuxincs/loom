@@ -37,6 +37,7 @@ func Run(lib *runner.Library) {
 		{"schema migrations", migrations},
 		{"collections", collections},
 		{"workflows", workflows},
+		{"webhook destinations", webhookDestinations},
 		{"mobile", mobile},
 	}
 	for _, test := range checks {
