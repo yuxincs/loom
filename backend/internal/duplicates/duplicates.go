@@ -201,20 +201,11 @@ func PublishText(q db.Querier, id int64) error {
 }
 
 func Matches(ctx context.Context, q db.Querier, id int64) ([]map[string]any, error) {
-	rows, err := q.QueryContext(ctx, `SELECT id,title,date,kind FROM document_matches JOIN documents ON id=other_id
-        WHERE document_id=? ORDER BY kind,id`, id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []map[string]any{}
-	for rows.Next() {
+	return db.SelectContext(ctx, q, func(row db.Scanner) (map[string]any, error) {
 		var other int64
 		var title, date, kind string
-		if err = rows.Scan(&other, &title, &date, &kind); err != nil {
-			return nil, err
-		}
-		out = append(out, map[string]any{"id": other, "title": title, "date": date, "kind": kind})
-	}
-	return out, rows.Err()
+		err := row.Scan(&other, &title, &date, &kind)
+		return map[string]any{"id": other, "title": title, "date": date, "kind": kind}, err
+	}, `SELECT id,title,date,kind FROM document_matches JOIN documents ON id=other_id
+        WHERE document_id=? ORDER BY kind,id`, id)
 }

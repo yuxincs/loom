@@ -1,8 +1,10 @@
 package library
 
 import (
+	"cmp"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -108,43 +110,24 @@ func (l *Library) importLibrary(root string) error {
 			if !ok || d.MIME == "" {
 				return fmt.Errorf("missing original for document %d", *d.ID)
 			}
-			title := d.Title
-			if title == "" {
-				title = d.Original
-			}
-			if title == "" {
-				title = "Untitled"
-			}
-			date := d.Date
-			if date == "" {
-				date = d.Created
-			}
-			if date == "" {
-				date = d.Added
-			}
-			date = textutil.First(date, 10)
+			title := cmp.Or(d.Title, d.Original, "Untitled")
+			date := textutil.First(cmp.Or(d.Date, d.Created, d.Added), 10)
 			var names []string
 			for _, tag := range d.Tags {
 				if n, ok := tags[tag]; ok {
 					names = append(names, n)
 				}
 			}
-			result, err := tx.Exec(`INSERT INTO documents(title,date,pages,mime,path,content,tags,status)
+			var id int64
+			err := tx.QueryRow(`INSERT INTO documents(title,date,pages,mime,path,content,tags,status)
              SELECT ?,?,?,?,?,?,?,'ready'
              WHERE NOT EXISTS(SELECT 1 FROM edited_documents WHERE original_path=?5)
                AND NOT EXISTS(SELECT 1 FROM imported_documents WHERE source_path=?5)
-             ON CONFLICT(path) DO NOTHING`, title, date, d.Pages, d.MIME, path, d.Content, strings.Join(names, " "))
-			if err != nil {
-				return err
-			}
-			n, err := result.RowsAffected()
-			if err != nil {
-				return err
-			}
-			if n == 0 {
+             ON CONFLICT(path) DO NOTHING RETURNING id`,
+				title, date, d.Pages, d.MIME, path, d.Content, strings.Join(names, " ")).Scan(&id)
+			if errors.Is(err, sql.ErrNoRows) {
 				continue
 			}
-			id, err := result.LastInsertId()
 			if err != nil {
 				return err
 			}

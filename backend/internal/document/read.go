@@ -192,14 +192,7 @@ func (s *Service) Get(id int64) (Document, error) {
 func (s *Service) Delete(id int64) error {
 	// Cascades and file retirement triggers run in this same transaction.
 	err := db.Transaction(s.deps.DB, func(tx *sql.Tx) error {
-		deleted, err := db.Changed(tx.Exec("DELETE FROM documents WHERE id=?", id))
-		if err != nil {
-			return err
-		}
-		if !deleted {
-			return problem.ErrMissing
-		}
-		return nil
+		return db.RequireChange(tx, problem.ErrMissing, "DELETE FROM documents WHERE id=?", id)
 	})
 	if err != nil {
 		return err

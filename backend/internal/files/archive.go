@@ -32,22 +32,14 @@ func (store *Store) adoptOriginals() error {
 	defer dir.Close()
 	var after int64
 	for {
-		rows, err := store.write.Query(`SELECT d.id,coalesce(e.original_path,d.path),d.mime,e.document_id IS NOT NULL
+		batch, err := db.Select(store.write, func(row db.Scanner) (archiveSource, error) {
+			var s archiveSource
+			err := row.Scan(&s.id, &s.path, &s.mime, &s.edited)
+			return s, err
+		}, `SELECT d.id,coalesce(e.original_path,d.path),d.mime,e.document_id IS NOT NULL
 			FROM documents d LEFT JOIN edited_documents e ON e.document_id=d.id
 			WHERE d.id>? ORDER BY d.id LIMIT 256`, after)
-		if err != nil {
-			return err
-		}
-		var batch []archiveSource
-		for rows.Next() {
-			var s archiveSource
-			if err := rows.Scan(&s.id, &s.path, &s.mime, &s.edited); err != nil {
-				_ = rows.Close()
-				return err
-			}
-			batch = append(batch, s)
-		}
-		if err := rows.Err(); err != nil || len(batch) == 0 {
+		if err != nil || len(batch) == 0 {
 			return err
 		}
 		for _, s := range batch {
@@ -128,42 +120,26 @@ func (store *Store) archiveOriginal(s archiveSource, owned bool) (err error) {
 		if s.edited {
 			stmt = "UPDATE edited_documents SET original_path=? WHERE document_id=? AND original_path=?"
 		}
-		ok, err := db.Changed(tx.Exec(stmt, path, s.id, s.path))
-		if err != nil {
+		if err := db.RequireChange(tx, errors.New("original changed during import"), stmt, path, s.id, s.path); err != nil {
 			return err
-		}
-		if !ok {
-			return errors.New("original changed during import")
 		}
 		if err := s.remember(tx); err != nil {
 			return err
 		}
-		ok, err = db.Changed(tx.Exec("DELETE FROM pending_uploads WHERE name=?", name))
-		if err == nil && !ok {
-			return errors.New("archive reservation lost")
-		}
-		return err
+		return db.RequireChange(tx, errors.New("archive reservation lost"), "DELETE FROM pending_uploads WHERE name=?", name)
 	})
 }
 
 // Older libraries mixed working PDFs and original uploads. Link the new
 // revision first, then swap the live path and cleanup reservation atomically.
 func (store *Store) migrateEdits() error {
-	rows, err := store.write.Query(`SELECT id,path FROM documents d JOIN edited_documents e ON d.id=e.document_id
+	edits, err := db.Select(store.write, func(row db.Scanner) (archiveSource, error) {
+		var s archiveSource
+		err := row.Scan(&s.id, &s.path)
+		return s, err
+	}, `SELECT id,path FROM documents d JOIN edited_documents e ON d.id=e.document_id
 		WHERE path<>original_path`)
 	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	var edits []archiveSource
-	for rows.Next() {
-		var s archiveSource
-		if err := rows.Scan(&s.id, &s.path); err != nil {
-			return err
-		}
-		edits = append(edits, s)
-	}
-	if err := rows.Err(); err != nil {
 		return err
 	}
 	for _, s := range edits {
@@ -198,14 +174,11 @@ func (store *Store) migrateEdits() error {
 			return err
 		}
 		err = db.Transaction(store.write, func(tx *sql.Tx) error {
-			ok, err := db.Changed(tx.Exec("UPDATE documents SET path=? WHERE id=? AND path=?", path, s.id, s.path))
-			if err != nil {
+			if err := db.RequireChange(tx, errors.New("edited path changed during migration"),
+				"UPDATE documents SET path=? WHERE id=? AND path=?", path, s.id, s.path); err != nil {
 				return err
 			}
-			if !ok {
-				return errors.New("edited path changed during migration")
-			}
-			_, err = tx.Exec("UPDATE pending_uploads SET name=? WHERE name=?", name, key)
+			_, err := tx.Exec("UPDATE pending_uploads SET name=? WHERE name=?", name, key)
 			return err
 		})
 		if err != nil {

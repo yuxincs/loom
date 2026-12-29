@@ -27,6 +27,17 @@ type matchBatch struct {
 	jobs        []matchJob
 }
 
+type passage struct {
+	ordinal int
+	input   string
+}
+
+func scanPassage(row db.Scanner) (passage, error) {
+	var p passage
+	err := row.Scan(&p.ordinal, &p.input)
+	return p, err
+}
+
 func (s *Store) nextMatches(ctx context.Context, after int64) (*matchBatch, error) {
 	var batch matchBatch
 	err := db.TransactionContext(ctx, s.reads, func(tx *sql.Tx) error {
@@ -49,29 +60,18 @@ func (s *Store) nextMatches(ctx context.Context, after int64) (*matchBatch, erro
 			if err = jobs.Scan(&j.id, &doc, &first); err != nil {
 				return err
 			}
-			rows, err := tx.Query(`SELECT ordinal,context||text FROM document_chunks
+			// Read one extra passage to checkpoint the first unscored ordinal.
+			passages, err := db.Select(tx, scanPassage, `SELECT ordinal,context||text FROM document_chunks
                 WHERE document_id=? AND ordinal>=? ORDER BY ordinal LIMIT ?`, doc, first, matchBatchSize-j.start+1)
 			if err != nil {
 				return err
 			}
-			for rows.Next() {
-				var ordinal int
-				var input string
-				if err = rows.Scan(&ordinal, &input); err != nil {
-					_ = rows.Close()
-					return err
-				}
+			for _, p := range passages {
 				if len(batch.inputs) == matchBatchSize {
-					j.next = &ordinal
+					j.next = &p.ordinal
 					break
 				}
-				batch.inputs = append(batch.inputs, input)
-			}
-			if err = rows.Close(); err != nil {
-				return err
-			}
-			if err = rows.Err(); err != nil {
-				return err
+				batch.inputs = append(batch.inputs, p.input)
 			}
 			j.end = len(batch.inputs)
 			batch.jobs = append(batch.jobs, j)

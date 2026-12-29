@@ -102,11 +102,8 @@ func (s *Service) storeUpload(title string, data []byte, mime string, rec *recei
 			result = prior
 			return err
 		}
-		res, err := tx.Exec("INSERT INTO documents(title,pages,mime,path) VALUES(?,?,?,?)", title, pages, mime, path)
-		if err != nil {
-			return err
-		}
-		id, err := res.LastInsertId()
+		var id int64
+		err = tx.QueryRow("INSERT INTO documents(title,pages,mime,path) VALUES(?,?,?,?) RETURNING id", title, pages, mime, path).Scan(&id)
 		if err != nil {
 			return err
 		}
@@ -122,12 +119,8 @@ func (s *Service) storeUpload(title string, data []byte, mime string, rec *recei
 		if err = s.deps.Workflows.EnqueueUpload(tx, id, mime, pages); err != nil {
 			return err
 		}
-		ok, err := db.Changed(tx.Exec("DELETE FROM pending_uploads WHERE name=?", name))
-		if err != nil {
+		if err = db.RequireChange(tx, errors.New("Missing file reservation"), "DELETE FROM pending_uploads WHERE name=?", name); err != nil {
 			return err
-		}
-		if !ok {
-			return errors.New("Missing file reservation")
 		}
 		result = &writeResult{id: id, created: true}
 		return nil

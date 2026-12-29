@@ -62,8 +62,8 @@ func Insert(tx *sql.Tx, id int64, stagePage *int, crops []figure.Crop) error {
 func Publish(tx *sql.Tx, id int64, changed bool) error {
 	// An older provider can return unchanged Markdown without attachments.
 	if !changed {
-		var staged bool
-		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM document_images WHERE document_id=? AND stage_page IS NOT NULL)", id).Scan(&staged); err != nil || !staged {
+		staged, err := db.Exists(tx, "SELECT 1 FROM document_images WHERE document_id=? AND stage_page IS NOT NULL", id)
+		if err != nil || !staged {
 			return err
 		}
 	}
@@ -77,27 +77,18 @@ func Publish(tx *sql.Tx, id int64, changed bool) error {
 // Manifest returns the public descriptors in page order without opening any PNGs.
 func Manifest(ctx context.Context, q db.Querier, id int64) ([]map[string]any, error) {
 	// Pages may move while image IDs remain stable.
-	rows, err := q.QueryContext(ctx, `SELECT id,src,
+	return db.SelectContext(ctx, q, func(row db.Scanner) (map[string]any, error) {
+		var imageID int64
+		var src string
+		var width, height, page int
+		err := row.Scan(&imageID, &src, &width, &height, &page)
+		return map[string]any{"id": imageID, "src": src, "width": width, "height": height, "page": page}, err
+	}, `SELECT id,src,
 		json_extract(geometry,'$.bbox[2]') - json_extract(geometry,'$.bbox[0]'),
 		json_extract(geometry,'$.bbox[3]') - json_extract(geometry,'$.bbox[1]'),
 		json_extract(geometry,'$.page')
 		FROM document_images WHERE document_id=? AND stage_page IS NULL
 		ORDER BY json_extract(geometry,'$.page'),id`, id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	images := []map[string]any{}
-	for rows.Next() {
-		var imageID int64
-		var src string
-		var width, height, page int
-		if err := rows.Scan(&imageID, &src, &width, &height, &page); err != nil {
-			return nil, err
-		}
-		images = append(images, map[string]any{"id": imageID, "src": src, "width": width, "height": height, "page": page})
-	}
-	return images, rows.Err()
 }
 
 // Get loads a verified PNG or renders its crop from the document if necessary.

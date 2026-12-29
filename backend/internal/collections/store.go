@@ -38,33 +38,17 @@ type Summary struct {
 	Pending     int     `json:"pending"`
 }
 
-type scanner interface{ Scan(...any) error }
-
-func (c *Summary) scan(row scanner) error {
-	return row.Scan(&c.ID, &c.Name, &c.Description, &c.Count, &c.Pending)
+func scanSummary(row db.Scanner) (Summary, error) {
+	var c Summary
+	err := row.Scan(&c.ID, &c.Name, &c.Description, &c.Count, &c.Pending)
+	return c, err
 }
 
 func (s *Store) List(ctx context.Context) ([]Summary, error) {
-	rows, err := s.reads.QueryContext(ctx, "SELECT * FROM collection_summary ORDER BY name COLLATE NOCASE,id")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Summary{}
-	for rows.Next() {
-		var item Summary
-		if err = item.scan(rows); err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	if err = rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+	return db.SelectContext(ctx, s.reads, scanSummary, "SELECT * FROM collection_summary ORDER BY name COLLATE NOCASE,id")
 }
 
-func missingCollection() error { return problem.New(problem.NotFound, "Collection not found") }
+var errMissing = problem.New(problem.NotFound, "Collection not found")
 
 // Definition holds a normalized name and an optional smart matching rule.
 type Definition struct {
@@ -99,7 +83,7 @@ func (s *Store) Save(id *int64, def Definition) (Summary, error) {
 		if id != nil {
 			err := tx.QueryRow("SELECT description FROM collections WHERE id=?", *id).Scan(&old)
 			if errors.Is(err, sql.ErrNoRows) {
-				return missingCollection()
+				return errMissing
 			}
 			if err != nil {
 				return err
@@ -115,25 +99,20 @@ func (s *Store) Save(id *int64, def Definition) (Summary, error) {
 		var key int64
 		if id != nil {
 			key = *id
-			if _, err = tx.Exec("UPDATE collections SET name=?,description=? WHERE id=?", name, description, key); err != nil {
-				return err
-			}
+			_, err = tx.Exec("UPDATE collections SET name=?,description=? WHERE id=?", name, description, key)
 		} else {
-			result, err := tx.Exec("INSERT INTO collections(name,description) VALUES(?,?)", name, description)
-			if err != nil {
-				return err
-			}
-			key, err = result.LastInsertId()
-			if err != nil {
-				return err
-			}
+			err = tx.QueryRow("INSERT INTO collections(name,description) VALUES(?,?) RETURNING id", name, description).Scan(&key)
+		}
+		if err != nil {
+			return err
 		}
 		if old != description {
 			if err = resetMatches(tx, key, description.Valid); err != nil {
 				return err
 			}
 		}
-		return item.scan(tx.QueryRow("SELECT * FROM collection_summary WHERE id=?", key))
+		item, err = scanSummary(tx.QueryRow("SELECT * FROM collection_summary WHERE id=?", key))
+		return err
 	})
 	if err != nil {
 		return Summary{}, err
@@ -145,14 +124,7 @@ func (s *Store) Save(id *int64, def Definition) (Summary, error) {
 }
 
 func (s *Store) Delete(id int64) error {
-	ok, err := db.Changed(s.write.Exec("DELETE FROM collections WHERE id=?", id))
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return missingCollection()
-	}
-	return nil
+	return db.RequireChange(s.write, errMissing, "DELETE FROM collections WHERE id=?", id)
 }
 
 // SetMembership cancels pending automatic work. A removal from a smart
@@ -162,7 +134,7 @@ func (s *Store) SetMembership(id, doc int64, include bool) error {
 		var smart bool
 		err := tx.QueryRow("SELECT description IS NOT NULL FROM collections WHERE id=?", id).Scan(&smart)
 		if errors.Is(err, sql.ErrNoRows) {
-			return missingCollection()
+			return errMissing
 		}
 		if err != nil {
 			return err

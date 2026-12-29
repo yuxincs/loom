@@ -220,25 +220,17 @@ func (store *Store) fileNameFree(id int64, target *fileTarget) (bool, error) {
 }
 
 func (store *Store) publishFile(tx *sql.Tx, id int64, temp string, output *fileTarget, rev string) (bool, error) {
-	rows, err := tx.Query(`SELECT name,name_key,base_key FROM pending_file_names WHERE document_id=?1
+	prior, err := db.Select(tx, func(row db.Scanner) (fileTarget, error) {
+		var old fileTarget
+		if err := row.Scan(&old.name, &old.key, &old.base); err != nil {
+			return old, err
+		}
+		var err error
+		old.path, err = modifiedPath(store.dir, old.name)
+		return old, err
+	}, `SELECT name,name_key,base_key FROM pending_file_names WHERE document_id=?1
 		UNION SELECT name,name_key,base_key FROM modified_files WHERE document_id=?1`, id)
 	if err != nil {
-		return false, err
-	}
-	defer rows.Close()
-	var prior []fileTarget
-	for rows.Next() {
-		var old fileTarget
-		if err := rows.Scan(&old.name, &old.key, &old.base); err != nil {
-			return false, err
-		}
-		old.path, err = modifiedPath(store.dir, old.name)
-		if err != nil {
-			return false, err
-		}
-		prior = append(prior, old)
-	}
-	if err := rows.Err(); err != nil {
 		return false, err
 	}
 	if output != nil {

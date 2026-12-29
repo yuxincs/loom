@@ -50,7 +50,6 @@ type Querier interface {
 	Exec(string, ...any) (sql.Result, error)
 	Query(string, ...any) (*sql.Rows, error)
 	QueryRow(string, ...any) *sql.Row
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
@@ -129,6 +128,15 @@ func Changed(r sql.Result, err error) (bool, error) {
 	return n != 0, err
 }
 
+// RequireChange distinguishes a missing or stale row from a database failure.
+func RequireChange(q Querier, missing error, stmt string, args ...any) error {
+	changed, err := Changed(q.Exec(stmt, args...))
+	if err == nil && !changed {
+		return missing
+	}
+	return err
+}
+
 func ExecAll(q Querier, sqls ...string) error {
 	for _, s := range sqls {
 		if _, err := q.Exec(s); err != nil {
@@ -143,6 +151,23 @@ func Column[T any](q Querier, stmt string, args ...any) ([]T, error) {
 }
 
 func ColumnContext[T any](ctx context.Context, q Querier, stmt string, args ...any) ([]T, error) {
+	return SelectContext(ctx, q, func(row Scanner) (T, error) {
+		var v T
+		err := row.Scan(&v)
+		return v, err
+	}, stmt, args...)
+}
+
+// Scanner lets the same decoder read a single row or an item in a list.
+type Scanner interface{ Scan(...any) error }
+
+func Select[T any](q Querier, scan func(Scanner) (T, error), stmt string, args ...any) ([]T, error) {
+	return SelectContext(context.Background(), q, scan, stmt, args...)
+}
+
+// SelectContext collects a list in query order and closes the cursor before
+// returning. Empty lists must serialize as [] in the client API.
+func SelectContext[T any](ctx context.Context, q Querier, scan func(Scanner) (T, error), stmt string, args ...any) ([]T, error) {
 	rows, err := q.QueryContext(ctx, stmt, args...)
 	if err != nil {
 		return nil, err
@@ -150,8 +175,8 @@ func ColumnContext[T any](ctx context.Context, q Querier, stmt string, args ...a
 	defer rows.Close()
 	out := []T{}
 	for rows.Next() {
-		var v T
-		if err = rows.Scan(&v); err != nil {
+		v, err := scan(rows)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, v)

@@ -53,21 +53,13 @@ func (s *Service) publishComposition(tx *sql.Tx, sources []composeSource, c *com
 	// any selected inputs. All changes become visible in this one commit.
 	if c.deleteSources {
 		for _, src := range sources {
-			ok, err := db.Changed(tx.Exec("DELETE FROM documents WHERE id=?", src.id))
-			if err != nil {
+			if err := db.RequireChange(tx, problem.ErrStale, "DELETE FROM documents WHERE id=?", src.id); err != nil {
 				return 0, "", err
-			}
-			if !ok {
-				return 0, "", problem.ErrStale
 			}
 		}
 	}
-	ok, err := db.Changed(tx.Exec("DELETE FROM pending_uploads WHERE name=?", newPDF.name))
-	if err != nil {
+	if err := db.RequireChange(tx, errors.New("missing PDF reservation"), "DELETE FROM pending_uploads WHERE name=?", newPDF.name); err != nil {
 		return 0, "", err
-	}
-	if !ok {
-		return 0, "", errors.New("missing PDF reservation")
 	}
 	return id, retired, nil
 }
@@ -105,12 +97,10 @@ func (s *Service) publishEdit(tx *sql.Tx, old composeSource, order []int, p *rep
 }
 
 func publishMerge(tx *sql.Tx, sources []composeSource, key *receipt, p *replacement) (int64, error) {
-	result, err := tx.Exec(`INSERT INTO documents(path,title,content,page_ranges,page_corrections,pages,mime,status)
-		VALUES(?,?,?,?,?,?,'application/pdf','ready')`, p.path, p.title, p.text, db.NullableJSON(p.ranges), db.NullableJSON(p.corrections), p.pages)
-	if err != nil {
-		return 0, err
-	}
-	id, err := result.LastInsertId()
+	var id int64
+	err := tx.QueryRow(`INSERT INTO documents(path,title,content,page_ranges,page_corrections,pages,mime,status)
+		VALUES(?,?,?,?,?,?,'application/pdf','ready') RETURNING id`,
+		p.path, p.title, p.text, db.NullableJSON(p.ranges), db.NullableJSON(p.corrections), p.pages).Scan(&id)
 	if err != nil {
 		return 0, err
 	}

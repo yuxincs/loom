@@ -62,31 +62,20 @@ func (s *Store) Command(output io.Writer, args []string) error {
 		}
 		token := "loom_" + hex.EncodeToString(buf)
 		hash := sha256.Sum256([]byte(token))
-		r, err := s.write.Exec("INSERT INTO device_tokens(name,token_hash) VALUES(?,?)", name, hash[:])
-		if err != nil {
-			return err
-		}
-		id, err := r.LastInsertId()
+		var id int64
+		err := s.write.QueryRow("INSERT INTO device_tokens(name,token_hash) VALUES(?,?) RETURNING id", name, hash[:]).Scan(&id)
 		if err != nil {
 			return err
 		}
 		return out.Encode(map[string]any{"id": id, "name": name, "token": token})
 	case len(args) == 1 && args[0] == "list":
-		rows, err := s.write.Query("SELECT id,name,created_at FROM device_tokens ORDER BY id")
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		devices := []map[string]any{}
-		for rows.Next() {
+		devices, err := db.Select(s.write, func(row db.Scanner) (map[string]any, error) {
 			var id int64
 			var name, created string
-			if err = rows.Scan(&id, &name, &created); err != nil {
-				return err
-			}
-			devices = append(devices, map[string]any{"id": id, "name": name, "created_at": created})
-		}
-		if err = rows.Err(); err != nil {
+			err := row.Scan(&id, &name, &created)
+			return map[string]any{"id": id, "name": name, "created_at": created}, err
+		}, "SELECT id,name,created_at FROM device_tokens ORDER BY id")
+		if err != nil {
 			return err
 		}
 		return out.Encode(devices)
@@ -95,14 +84,7 @@ func (s *Store) Command(output io.Writer, args []string) error {
 		if err != nil {
 			return errors.New("Expected a numeric device ID")
 		}
-		ok, err := db.Changed(s.write.Exec("DELETE FROM device_tokens WHERE id=?", id))
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return errors.New("Unknown device")
-		}
-		return nil
+		return db.RequireChange(s.write, errors.New("Unknown device"), "DELETE FROM device_tokens WHERE id=?", id)
 	default:
 		return errors.New("Usage: loom device create <name> | device list | device revoke <id>")
 	}

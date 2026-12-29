@@ -181,12 +181,9 @@ func (w *Worker) indexUpload(ctx context.Context, j upload) error {
 		if err = index.WritePassages(tx, j.id, model); err != nil {
 			return err
 		}
-		ok, err := db.Changed(tx.Exec("UPDATE documents SET status='ready' WHERE id=? AND status='processing'", j.id))
-		if err != nil {
+		if err := db.RequireChange(tx, errors.New("Document changed while indexing"),
+			"UPDATE documents SET status='ready' WHERE id=? AND status='processing'", j.id); err != nil {
 			return err
-		}
-		if !ok {
-			return errors.New("Document changed while indexing")
 		}
 		if err = duplicates.PublishText(tx, j.id); err != nil {
 			return err
