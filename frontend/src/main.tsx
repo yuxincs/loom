@@ -1,16 +1,19 @@
 import { createRoot } from "react-dom/client";
-import React, { useState, useEffect, useRef, useLayoutEffect } from "react";
+import { useState, useEffect, useRef, useLayoutEffect } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import DocumentWindow, {
   showUpload,
   useDocuments,
   useUploadStatus,
-} from "./DocumentWindow.jsx";
-import Reader from "./Reader.jsx";
-import { Btn, Sheet, Status, date, format } from "./DocumentDisplay.jsx";
-import MergeDocuments from "./MergeDocuments.jsx";
-import { DuplicateCount } from "./Duplicates.jsx";
-import { previewText, queryPattern } from "./searchPassage.js";
+  type PendingUpload,
+  type ViewMode,
+} from "./DocumentWindow";
+import { pagesContaining } from "./documentPage";
+import Reader, { type DocumentChange } from "./Reader";
+import { Btn, Sheet, Status, date, format } from "./DocumentDisplay";
+import MergeDocuments from "./MergeDocuments";
+import { DuplicateCount } from "./Duplicates";
+import { previewText, queryPattern } from "./searchPassage";
 import {
   Combine,
   Copy,
@@ -35,34 +38,48 @@ import {
 import "@fontsource-variable/inter/index.css";
 import "./style.css";
 
-import Metrics, { useSearchLatency } from "./Metrics.jsx";
-import Workflows from "./Workflows.jsx";
-import Uploads from "./Upload.jsx";
-import { activity } from "./processing.js";
-import { forgetReaders, rememberDetail } from "./readerCache.js";
-import {
-  CollectionEditor,
-  CollectionNav,
-  useCollections,
-} from "./Collections.jsx";
+import Metrics, { useSearchLatency } from "./Metrics";
+import Workflows from "./Workflows";
+import Uploads from "./Upload";
+import { activity } from "./processing";
+import { forgetReaders, rememberDetail } from "./readerCache";
+import { CollectionEditor, CollectionNav, useCollections } from "./Collections";
 import {
   editDocumentPages,
   reprocessDocument,
-} from "../../api/generated/core.js";
+  type Collection,
+  type Document as LoomDocument,
+  type DocumentDetail,
+  type DocumentPage,
+  type DocumentSearch,
+  type SnippetRange,
+} from "../../api/generated/core.ts";
+
+type Selection = number | "starred" | "duplicates";
+type Sort = NonNullable<DocumentSearch["sort"]>;
+const sorts = [
+  ["relevance", "Relevance"],
+  ["recent", "Newest first"],
+  ["oldest", "Oldest first"],
+  ["title", "Title A–Z"],
+] as const satisfies ReadonlyArray<readonly [Sort, string]>;
 
 const client = new QueryClient({
   defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
 });
 
-const readStars = () => {
+function readStars(): number[] {
   try {
-    return JSON.parse(localStorage.getItem("loom.stars")) || [];
+    const ids: unknown = JSON.parse(localStorage.getItem("loom.stars") ?? "[]");
+    return Array.isArray(ids) ? ids.filter(Number.isSafeInteger) : [];
   } catch {
     return [];
   }
-};
+}
 
-function Highlight({ text, q, passage }) {
+type HighlightProps = { text: string; q: string; passage?: SnippetRange };
+
+function Highlight({ text, q, passage }: HighlightProps) {
   const pattern = queryPattern(q);
   if (!pattern || !text) return text;
   const parts = text
@@ -80,10 +97,12 @@ function refresh(matchesChanged = false) {
 
 // Keep observing uploads and edits even when the reader closes and the
 // user switches to an empty smart collection before indexing finishes.
-function useUploads(first) {
-  const [processing, setProcessing] = useState(() => new Map());
+function useUploads(first: DocumentPage | undefined) {
+  const [processing, setProcessing] = useState(
+    () => new Map<number, PendingUpload>()
+  );
   const summaries = useUploadStatus(first, processing);
-  function remove(ids) {
+  function remove(ids: number[]) {
     setProcessing((current) => {
       if (!current.size) return current;
       const next = new Map(current);
@@ -100,7 +119,7 @@ function useUploads(first) {
       refresh(finished.some((id) => summaries.get(id)?.duplicate_count));
     }
   }, [summaries, processing]);
-  function track(doc, filename, reprocessing = false) {
+  function track(doc: DocumentDetail, filename: string, reprocessing = false) {
     rememberDetail(doc);
     if (activity(doc)) {
       setProcessing((current) => {
@@ -113,17 +132,17 @@ function useUploads(first) {
         });
       });
     }
-    refresh(doc.duplicate_matches?.length > 0);
+    refresh(Boolean(doc.duplicate_matches?.length));
   }
   return {
-    added(doc, filename) {
+    added(doc: DocumentDetail, filename: string) {
       showUpload(client, doc);
       track(doc, filename);
     },
-    edited(doc, reprocessing) {
+    edited(doc: DocumentDetail, reprocessing: boolean) {
       track(doc, doc.title, reprocessing);
     },
-    title(doc) {
+    title(doc: LoomDocument) {
       // A local label while Core is generating the title. Never send the
       // file name as a user-supplied title or suppress the AI suggestion.
       if (doc.status === "processing" && doc.title === "Processing document")
@@ -137,20 +156,20 @@ function useUploads(first) {
 function App() {
   const [input, setInput] = useState(""),
     [q, search] = useState(""),
-    [selected, filter] = useState();
+    [selected, filter] = useState<Selection>();
   const starred = selected === "starred";
   const duplicates = selected === "duplicates";
   const [stars, setStars] = useState(readStars),
-    [sort, order] = useState("recent"),
-    [mode, view] = useState("grid");
-  const [doc, open] = useState(null),
+    [sort, order] = useState<Sort>("recent"),
+    [mode, view] = useState<ViewMode>("grid");
+  const [doc, open] = useState<LoomDocument | null>(null),
     [menu, nav] = useState(false),
-    [total, setTotal] = useState(),
+    [total, setTotal] = useState<number>(),
     [duplicateTotal, setDuplicateTotal] = useState(0);
   const [uploading, setUploading] = useState(false);
-  const [deletedIds, setDeletedIds] = useState([]);
-  const [editor, edit] = useState(null);
-  const [merging, merge] = useState(null);
+  const [deletedIds, setDeletedIds] = useState<number[]>([]);
+  const [editor, edit] = useState<Collection | "new" | null>(null);
+  const [merging, merge] = useState<LoomDocument | true | null>(null);
   const [draft, setDraft] = useState(false);
   const [saving, setSaving] = useState(false);
   const collections = useCollections();
@@ -160,8 +179,8 @@ function App() {
   const collection = active?.id;
   const [metrics, showMetrics] = useState(false);
   const [workflows, showWorkflows] = useState(false);
-  const results = useRef(null);
-  const box = useRef(null);
+  const results = useRef<HTMLElement>(null);
+  const box = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const t = setTimeout(() => {
       if (input.trim() !== q) {
@@ -172,15 +191,15 @@ function App() {
     return () => clearTimeout(t);
   }, [input, q]);
   useEffect(() => {
-    function keys(e) {
+    function keys(e: KeyboardEvent) {
       if (doc || uploading || metrics || workflows || editor || merging) return;
       if (
         (e.key === "/" && document.activeElement !== box.current) ||
         ((e.metaKey || e.ctrlKey) && e.key === "k")
       ) {
         e.preventDefault();
-        box.current.focus();
-        box.current.select();
+        box.current?.focus();
+        box.current?.select();
       }
       if (e.key === "Escape") {
         nav(false);
@@ -192,14 +211,14 @@ function App() {
   }, [doc, uploading, metrics, workflows, editor, merging]);
   useEffect(() => {
     if (!draft) return;
-    function protect(e) {
+    function protect(e: BeforeUnloadEvent) {
       e.preventDefault();
       e.returnValue = true;
     }
     window.addEventListener("beforeunload", protect);
     return () => window.removeEventListener("beforeunload", protect);
   }, [draft]);
-  const params = {
+  const params: DocumentSearch = {
     q,
     collection,
     sort,
@@ -209,7 +228,7 @@ function App() {
   if (duplicates) params.duplicates = true;
   const { data, error, refetch } = useDocuments(params);
   const uploads = useUploads(data);
-  function switchReader(next) {
+  function switchReader(next: LoomDocument | null) {
     if (next && next.id === doc?.id) return true;
     if (saving || (draft && !window.confirm("Discard unsaved page changes?")))
       return false;
@@ -217,12 +236,25 @@ function App() {
     open(next);
     return true;
   }
-  async function updateDocument({ id, revision }, { pages, reprocess }) {
+  async function updateDocument(
+    { id, revision }: LoomDocument,
+    change: DocumentChange
+  ) {
+    const reprocess = "reprocess" in change;
     if (!reprocess) setSaving(true);
     try {
-      const updated = reprocess
-        ? await reprocessDocument({ id, revision })
-        : await editDocumentPages({ id, revision, pages });
+      let updated: DocumentDetail;
+      if (reprocess) {
+        updated = await reprocessDocument({ id, revision });
+      } else {
+        if (!revision)
+          throw new Error("Reload the document before editing its pages.");
+        updated = await editDocumentPages({
+          id,
+          revision,
+          pages: change.pages,
+        });
+      }
       const queryKey = ["document", id];
       await client.cancelQueries({ queryKey });
       client.setQueryData(queryKey, updated);
@@ -236,7 +268,7 @@ function App() {
     }
   }
   const track = useSearchLatency(params, data, error, results);
-  function write(value) {
+  function write(value: string) {
     track(value.trim());
     setInput(value);
   }
@@ -248,18 +280,18 @@ function App() {
   useLayoutEffect(() => {
     window.scrollTo(0, 0);
   }, [q, selected, sort]);
-  function select(id) {
+  function select(id?: Selection) {
     filter(id);
     window.scrollTo(0, 0);
     nav(false);
   }
-  function saveStars(next) {
+  function saveStars(next: number[]) {
     setStars(next);
     try {
       localStorage.setItem("loom.stars", JSON.stringify(next));
     } catch {}
   }
-  function forgetDocuments(ids) {
+  function forgetDocuments(ids: number[]) {
     if (!ids.length) return;
     forgetReaders(ids);
     const removed = new Set(ids);
@@ -269,21 +301,18 @@ function App() {
     uploads.deleted(ids);
     client.removeQueries({
       queryKey: ["document"],
-      predicate: ({ queryKey }) => removed.has(queryKey[1]),
+      predicate: ({ queryKey }) =>
+        typeof queryKey[1] === "number" && removed.has(queryKey[1]),
     });
     // Refetch affected windows from their offsets instead of leaving gaps.
-    client.resetQueries({
-      queryKey: ["documents"],
-      predicate: ({ state }) =>
-        state.data?.documents.some((doc) => removed.has(doc.id)),
-    });
+    client.resetQueries(pagesContaining((doc) => removed.has(doc.id)));
   }
-  function onDeleted(removed) {
+  function onDeleted(removed: LoomDocument) {
     open((current) => (current?.id === removed.id ? null : current));
     forgetDocuments([removed.id]);
     refresh();
   }
-  function star(d) {
+  function star(d: LoomDocument) {
     const saved = stars.includes(d.id);
     function toggle() {
       const next = saved ? stars.filter((i) => i !== d.id) : [...stars, d.id];
@@ -407,7 +436,7 @@ function App() {
                 label="Clear search"
                 onClick={() => {
                   write("");
-                  box.current.focus();
+                  box.current?.focus();
                 }}
               >
                 <X />
@@ -440,10 +469,10 @@ function App() {
                 {q
                   ? "Search results"
                   : starred
-                  ? "Starred"
-                  : duplicates
-                  ? "Duplicates"
-                  : active?.name || "All documents"}{" "}
+                    ? "Starred"
+                    : duplicates
+                      ? "Duplicates"
+                      : active?.name || "All documents"}{" "}
                 {data && <span>{data.total}</span>}
               </h1>
               {active && !q && (
@@ -467,17 +496,26 @@ function App() {
                 <select
                   aria-label="Sort documents"
                   value={sort}
-                  onChange={(e) => order(e.target.value)}
+                  onChange={(e) => {
+                    const next = sorts.find(
+                      ([key]) => key === e.currentTarget.value
+                    );
+                    if (next) order(next[0]);
+                  }}
                 >
-                  {q && <option value="relevance">Relevance</option>}
-                  <option value="recent">Newest first</option>
-                  <option value="oldest">Oldest first</option>
-                  <option value="title">Title A–Z</option>
+                  {sorts.map(
+                    ([key, label]) =>
+                      (q || key !== "relevance") && (
+                        <option key={key} value={key}>
+                          {label}
+                        </option>
+                      )
+                  )}
                 </select>
                 <ChevronDown />
               </label>
               <div className="switch">
-                {["grid", "list"].map((m) => (
+                {(["grid", "list"] as const).map((m) => (
                   <Btn
                     key={m}
                     aria-pressed={mode === m}
@@ -517,14 +555,14 @@ function App() {
               {duplicates && !q
                 ? "No duplicates found."
                 : q || (!starred && !active)
-                ? "No documents found."
-                : starred
-                ? "Star documents to find them here."
-                : active.pending
-                ? "Matches will appear here."
-                : active.description
-                ? "No matching documents yet."
-                : "Open a document and choose Manage collections to add it here."}
+                  ? "No documents found."
+                  : starred
+                    ? "Star documents to find them here."
+                    : active?.pending
+                      ? "Matches will appear here."
+                      : active?.description
+                        ? "No matching documents yet."
+                        : "Open a document and choose Manage collections to add it here."}
               <button onClick={reset}>View all documents</button>
             </div>
           ) : (
@@ -637,7 +675,9 @@ function App() {
     </div>
   );
 }
-createRoot(document.getElementById("root")).render(
+const root = document.getElementById("root");
+if (!root) throw new Error("Missing app root");
+createRoot(root).render(
   <QueryClientProvider client={client}>
     <App />
   </QueryClientProvider>

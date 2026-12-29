@@ -1,15 +1,35 @@
-import React, { useLayoutEffect, useRef, useState } from "react";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import {
+  queryOptions,
+  useQueries,
+  useQuery,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
-import { fetchDocumentPage, useDocumentPages } from "./documentPage.js";
-import { activity } from "./processing.js";
-import { checkSummaries } from "./readerCache.js";
+import type {
+  Document as LoomDocument,
+  DocumentDetail,
+  DocumentPage,
+  DocumentSearch,
+} from "../../api/generated/core.ts";
+import { fetchDocumentPage, useDocumentPages } from "./documentPage";
+import { activity } from "./processing";
+import { checkSummaries } from "./readerCache";
 
 const batchSize = 80;
 
-function batchOptions(params, batch) {
+export type ViewMode = "grid" | "list";
+export type PendingUpload = { filename?: string; revision?: string | null };
+
+function batchOptions(params: Partial<DocumentSearch>, batch: number) {
   const offset = batch * batchSize;
-  return {
+  return queryOptions<DocumentPage>({
     queryKey: ["documents", params, offset],
     queryFn: async ({ client, signal }) => {
       const page = await fetchDocumentPage(
@@ -31,13 +51,13 @@ function batchOptions(params, batch) {
     gcTime: 90_000,
     refetchInterval: ({ state }) =>
       state.data?.documents.some(activity) ? 3000 : false,
-  };
+  });
 }
 
 // A successful POST already contains a readable document. Show it in the
 // newest-first library immediately while the server refreshes the ordering,
 // counts, and any filtered lists. Never insert a guess into search results.
-export function showUpload(client, doc) {
+export function showUpload(client: QueryClient, doc: DocumentDetail) {
   // Reused files may be outside the first window, even if we cannot see
   // their IDs in the cached rows. They never change the order or total.
   if (doc.upload_duplicate) return;
@@ -60,14 +80,17 @@ export function showUpload(client, doc) {
   });
 }
 
-export function useDocuments(params) {
+export function useDocuments(params: DocumentSearch) {
   return useQuery(batchOptions(params, 0));
 }
 
 // Reuse the library's status updates. When the user changes views, check
 // the remaining uploads in batches without downloading entire transcripts.
-export function useUploadStatus(first, pending) {
-  const summaries = new Map();
+export function useUploadStatus(
+  first: DocumentPage | undefined,
+  pending: ReadonlyMap<number, PendingUpload>
+) {
+  const summaries = new Map<number, LoomDocument | null>();
   if (pending.size && first) {
     for (const doc of first.documents) {
       // The first query can still contain the pre-edit revision. It
@@ -77,7 +100,7 @@ export function useUploadStatus(first, pending) {
     }
   }
   const missing = [...pending.keys()].filter((id) => !summaries.has(id));
-  const batches = [];
+  const batches: number[][] = [];
   for (let i = 0; i < missing.length; i += batchSize)
     batches.push(missing.slice(i, i + batchSize));
   const results = useQueries({
@@ -90,13 +113,18 @@ export function useUploadStatus(first, pending) {
   results.forEach(({ data }, i) => {
     if (!data) return;
     // Missing IDs in a successful, unfiltered response were deleted.
-    for (const id of batches[i]) summaries.set(id, null);
+    for (const id of batches[i] ?? []) summaries.set(id, null);
     for (const doc of data.documents) summaries.set(doc.id, doc);
   });
   return summaries;
 }
 
-function useRows(root, mode, count, hasSnippet) {
+function useRows(
+  root: RefObject<HTMLDivElement | null>,
+  mode: ViewMode,
+  count: number,
+  hasSnippet: boolean
+) {
   const [layout, setLayout] = useState({
     columns: 1,
     margin: 0,
@@ -104,7 +132,7 @@ function useRows(root, mode, count, hasSnippet) {
     height: 0,
     toolbar: 0,
   });
-  const anchor = useRef(null);
+  const anchor = useRef<number | null>(null);
   const { columns, margin, gap, height, toolbar } = layout;
   const rows = useWindowVirtualizer({
     count: height ? Math.ceil(count / columns) : 0,
@@ -117,13 +145,14 @@ function useRows(root, mode, count, hasSnippet) {
 
   useLayoutEffect(() => {
     const node = root.current;
-    const bar = document.querySelector("header.top");
-    function measure() {
+    const bar = document.querySelector<HTMLElement>("header.top");
+    if (!node || !bar) return;
+    const measure = () => {
       const style = getComputedStyle(node);
       const tracks = style.gridTemplateColumns.split(" ");
       const grid = mode === "grid";
       const image = grid
-        ? (parseFloat(tracks[0]) - 2) /
+        ? (parseFloat(style.gridTemplateColumns) - 2) /
           parseFloat(style.getPropertyValue("--preview-ratio"))
         : 0;
       const next = {
@@ -133,13 +162,20 @@ function useRows(root, mode, count, hasSnippet) {
         margin: Math.round(node.getBoundingClientRect().top + window.scrollY),
         toolbar: bar.offsetHeight,
       };
-      if (Object.keys(next).every((key) => layout[key] === next[key])) return;
+      if (
+        next.columns === columns &&
+        next.margin === margin &&
+        next.gap === gap &&
+        next.height === height &&
+        next.toolbar === toolbar
+      )
+        return;
       if (height && window.scrollY + toolbar > margin) {
         const current = rows.getVirtualItemForOffset(window.scrollY + toolbar);
         if (current) anchor.current = current.index * columns;
       }
       setLayout(next);
-    }
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(node);
@@ -164,8 +200,20 @@ function useRows(root, mode, count, hasSnippet) {
   return { rows, ...layout };
 }
 
-export default function DocumentWindow({ first, params, mode, children }) {
-  const root = useRef(null);
+type WindowProps = {
+  first: DocumentPage;
+  params: DocumentSearch;
+  mode: ViewMode;
+  children: (doc: LoomDocument) => ReactNode;
+};
+
+export default function DocumentWindow({
+  first,
+  params,
+  mode,
+  children,
+}: WindowProps) {
+  const root = useRef<HTMLDivElement>(null);
   const { rows, columns, height, margin, toolbar } = useRows(
     root,
     mode,

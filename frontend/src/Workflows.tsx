@@ -1,19 +1,30 @@
-import React, { useRef, useState } from "react";
+import { useRef, useState, type SubmitEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, Pencil, Plus, RefreshCw, Webhook } from "lucide-react";
-import { Btn } from "./DocumentDisplay.jsx";
-import DeletePopup from "./DeletePopup.jsx";
-import FormDialog from "./FormDialog.jsx";
+import { Btn } from "./DocumentDisplay";
+import DeletePopup from "./DeletePopup";
+import { errorMessage } from "./errors";
+import FormDialog from "./FormDialog";
 import {
   createWorkflow,
   deleteWorkflow,
   listWorkflows,
   retryWorkflow,
   updateWorkflow,
-} from "../../api/generated/core.js";
+  type CreateWorkflowParams,
+  type UpdateWorkflowParams,
+  type Workflow,
+} from "../../api/generated/core.ts";
 import "./Workflows.css";
 
-function Enabled({ label, enabled, disabled, toggle }) {
+type EnabledProps = {
+  label: string;
+  enabled: boolean;
+  disabled: boolean;
+  toggle: () => void;
+};
+
+function Enabled({ label, enabled, disabled, toggle }: EnabledProps) {
   return (
     <button
       type="button"
@@ -29,17 +40,33 @@ function Enabled({ label, enabled, disabled, toggle }) {
   );
 }
 
-function WorkflowEditor({ item, busy, error, save, remove, close }) {
-  const [name, setName] = useState(item.name ?? "");
-  const saved = item.available && item.webhook;
-  const locked = item.webhook && !item.available;
+type WorkflowEditorProps = {
+  item: Workflow | null;
+  busy: boolean;
+  error: string;
+  save: (params: CreateWorkflowParams | UpdateWorkflowParams) => void;
+  remove: (id: number) => Promise<void>;
+  close: () => void;
+};
+
+function WorkflowEditor({
+  item,
+  busy,
+  error,
+  save,
+  remove,
+  close,
+}: WorkflowEditorProps) {
+  const [name, setName] = useState(item?.name ?? "");
+  const saved = item?.available ? item.webhook : undefined;
+  const locked = !!item?.webhook && !item.available;
   const [replacing, setReplacing] = useState(false);
   const [hasURL, setHasURL] = useState(false);
   const [removeSigning, setRemoveSigning] = useState(false);
-  const url = useRef(null);
-  const secret = useRef(null);
-  const [enabled, setEnabled] = useState(item.enabled ?? true);
-  const keeping = saved && !replacing;
+  const url = useRef<HTMLInputElement>(null);
+  const secret = useRef<HTMLInputElement>(null);
+  const [enabled, setEnabled] = useState(item?.enabled ?? true);
+  const keeping = !!saved && !replacing;
   const signed = keeping && saved.signed;
   const canSave = !busy && !locked && name.trim() && (keeping || hasURL);
 
@@ -49,26 +76,40 @@ function WorkflowEditor({ item, busy, error, save, remove, close }) {
     setRemoveSigning(false);
   }
 
-  function submit(event) {
+  function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canSave) return;
-    const action = { type: "webhook" };
-    if (keeping) action.target = item.action.target;
-    else action.url = url.current.value.trim();
-    if (removeSigning) action.secret = "";
-    else if (secret.current?.value) action.secret = secret.current.value;
-    save({
+    const fields = {
       name: name.trim(),
-      trigger: "document.uploaded",
-      action,
+      trigger: "document.uploaded" as const,
       enabled,
-    });
+    };
+    const signing = removeSigning ? "" : secret.current?.value || undefined;
+    if (item && keeping) {
+      save({
+        ...fields,
+        id: item.id,
+        action: {
+          type: "webhook",
+          target: item.action.target,
+          secret: signing,
+        },
+      });
+      return;
+    }
+    const receiver = url.current?.value.trim();
+    if (!receiver) return;
+    const input: CreateWorkflowParams = {
+      ...fields,
+      action: { type: "webhook", url: receiver, secret: signing },
+    };
+    save(item ? { ...input, id: item.id } : input);
   }
 
   return (
     <FormDialog
       className="workflow-dialog"
-      title={item.id ? "Edit workflow" : "New workflow"}
+      title={item ? "Edit workflow" : "New workflow"}
       {...{ busy, close, submit }}
     >
       <label htmlFor="workflow-name">Name</label>
@@ -76,7 +117,7 @@ function WorkflowEditor({ item, busy, error, save, remove, close }) {
         id="workflow-name"
         maxLength={100}
         required
-        disabled={busy || !!locked}
+        disabled={busy || locked}
         value={name}
         onChange={(e) => setName(e.target.value)}
       />
@@ -134,7 +175,7 @@ function WorkflowEditor({ item, busy, error, save, remove, close }) {
           </div>
           {!removeSigning && (
             <input
-              key={replacing}
+              key={String(replacing)}
               id="workflow-secret"
               type="password"
               ref={secret}
@@ -147,21 +188,21 @@ function WorkflowEditor({ item, busy, error, save, remove, close }) {
           )}
         </>
       )}
-      {item.id && !item.webhook ? (
+      {item && !item.webhook ? (
         <div role="status">
-          Re-enter the original URL and optional signing secret to reconnect.
-          A different URL discards pending and failed deliveries.
+          Re-enter the original URL and optional signing secret to reconnect. A
+          different URL discards pending and failed deliveries.
         </div>
       ) : replacing ? (
         <div role="status" className="workflow-warning">
           A different URL discards pending and failed deliveries.
-          {saved.signed && " Enter a new secret to keep signing."}
+          {saved?.signed && " Enter a new secret to keep signing."}
         </div>
       ) : null}
       <Enabled
         label="Enable workflow"
         enabled={enabled}
-        disabled={busy || !!locked}
+        disabled={busy || locked}
         toggle={() => setEnabled(!enabled)}
       />
       {!enabled && (
@@ -169,13 +210,13 @@ function WorkflowEditor({ item, busy, error, save, remove, close }) {
           Pausing holds pending deliveries and skips new uploads.
         </div>
       )}
-      {error && <div role="alert">{error.message}</div>}
+      {error && <div role="alert">{error}</div>}
       <div className="dialog-actions">
-        {item.id && (
+        {item && (
           <DeletePopup
             label="Delete workflow"
             note={`Delete “${item.name}” and discard its pending and failed deliveries?`}
-            onDelete={remove}
+            onDelete={() => remove(item.id)}
             disabled={busy}
           />
         )}
@@ -183,14 +224,20 @@ function WorkflowEditor({ item, busy, error, save, remove, close }) {
           Cancel
         </button>
         <button className="primary" disabled={!canSave}>
-          {item.id ? "Save" : "Create"}
+          {item ? "Save" : "Create"}
         </button>
       </div>
     </FormDialog>
   );
 }
 
-function DeliveryStatus({ item, retry, busy }) {
+type DeliveryStatusProps = {
+  item: Workflow;
+  retry: () => void;
+  busy: boolean;
+};
+
+function DeliveryStatus({ item, retry, busy }: DeliveryStatusProps) {
   const { available, enabled, pending, failed, last_delivered_at: last } = item;
   return (
     <div className="workflow-status">
@@ -222,10 +269,12 @@ function DeliveryStatus({ item, retry, busy }) {
   );
 }
 
-export default function Workflows({ close }) {
-  const [editor, edit] = useState(null);
+type Editor = Workflow | "new" | null;
+
+export default function Workflows({ close }: { close: () => void }) {
+  const [editor, edit] = useState<Editor>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState("");
   const query = useQuery({
     queryKey: ["workflows"],
     queryFn: ({ signal }) => listWorkflows({}, { signal }),
@@ -240,9 +289,9 @@ export default function Workflows({ close }) {
   const { workflows = [] } = query.data ?? {};
 
   // Keep URLs and signing keys out of the mutation cache.
-  async function change(request) {
+  async function change(request: Promise<Workflow | void>) {
     setBusy(true);
-    setError(null);
+    setError("");
     try {
       await request;
       await query.refetch();
@@ -252,30 +301,28 @@ export default function Workflows({ close }) {
     }
   }
 
-  function submit(request) {
-    change(request).catch(setError);
+  function submit(request: Promise<Workflow | void>) {
+    change(request).catch((err: unknown) => setError(errorMessage(err)));
   }
 
-  function showEditor(item) {
-    setError(null);
+  function showEditor(item: Editor) {
+    setError("");
     edit(item);
   }
 
   if (editor) {
     return (
       <WorkflowEditor
-        item={editor}
+        item={editor === "new" ? null : editor}
         busy={busy}
         error={error}
         close={() => showEditor(null)}
         save={(params) =>
           submit(
-            editor.id
-              ? updateWorkflow({ id: editor.id, ...params })
-              : createWorkflow(params)
+            "id" in params ? updateWorkflow(params) : createWorkflow(params)
           )
         }
-        remove={() => change(deleteWorkflow({ id: editor.id }))}
+        remove={(id) => change(deleteWorkflow({ id }))}
       />
     );
   }
@@ -300,7 +347,7 @@ export default function Workflows({ close }) {
       {query.error && (
         <div role="alert">Couldn’t load workflows. Try refreshing.</div>
       )}
-      {error && <div role="alert">{error.message}</div>}
+      {error && <div role="alert">{error}</div>}
       {query.data && !workflows.length && (
         <div className="workflow-empty">
           <Webhook aria-hidden /> Send a webhook when a document is uploaded.
@@ -349,7 +396,7 @@ export default function Workflows({ close }) {
           className="primary"
           type="button"
           disabled={busy}
-          onClick={() => showEditor({})}
+          onClick={() => showEditor("new")}
         >
           <Plus /> New workflow
         </button>

@@ -1,14 +1,25 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
+type Layout = { view: HTMLElement; sheets: HTMLCollection };
+type Anchor =
+  | { index: number; align: "start" | "end" | "page" }
+  | { index: number; fraction: number };
+
+function bottom(sheets: HTMLCollection, index: number) {
+  const sheet = sheets.item(index);
+  return sheet instanceof HTMLElement
+    ? sheet.offsetTop + sheet.offsetHeight
+    : 0;
+}
+
 // Each visible stack has one box per physical page. The shared viewport
 // starts at the same vertical origin as the stacks in all three layouts.
-function pageAt(sheets, y) {
+function pageAt(sheets: HTMLCollection, y: number) {
   let lo = 0;
   let hi = sheets.length - 1;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    const sheet = sheets[mid];
-    if (sheet.offsetTop + sheet.offsetHeight < y) lo = mid + 1;
+    if (bottom(sheets, mid) < y) lo = mid + 1;
     else hi = mid;
   }
   return lo;
@@ -16,37 +27,46 @@ function pageAt(sheets, y) {
 
 // Preserve the reading position within a page as zoom, window width,
 // loaded page dimensions or the narrow-screen view change.
-function interval({ view, sheets }, index) {
+function interval({ view, sheets }: Layout, index: number): [number, number] {
   const half = view.clientHeight / 2;
   const limit = view.scrollHeight - view.clientHeight;
-  const bottom = (i) => sheets[i].offsetTop + sheets[i].offsetHeight;
   return [
-    index === 0 ? 0 : Math.max(0, bottom(index - 1) - half),
-    index === sheets.length - 1 ? limit : Math.min(limit, bottom(index) - half),
+    index === 0 ? 0 : Math.max(0, bottom(sheets, index - 1) - half),
+    index === sheets.length - 1
+      ? limit
+      : Math.min(limit, bottom(sheets, index) - half),
   ];
 }
 
-function position({ view, sheets }, { index, fraction, align }) {
-  const sheet = sheets[index];
-  if (align === "start") return 0;
-  if (align === "end") return view.scrollHeight;
-  if (align === "page") {
-    const gap = Math.max(16, (view.clientHeight - sheet.offsetHeight) / 2);
-    return index === 0 ? 0 : sheet.offsetTop - gap;
+function position(layout: Layout, anchor: Anchor) {
+  const { index } = anchor;
+  if ("fraction" in anchor) {
+    const [from, to] = interval(layout, index);
+    return from + anchor.fraction * (to - from);
   }
-  const [from, to] = interval({ view, sheets }, index);
-  return from + fraction * (to - from);
+  const { view, sheets } = layout;
+  if (anchor.align === "start") return 0;
+  if (anchor.align === "end") return view.scrollHeight;
+  const sheet = sheets.item(index);
+  if (!(sheet instanceof HTMLElement)) return view.scrollTop;
+  const gap = Math.max(16, (view.clientHeight - sheet.offsetHeight) / 2);
+  return index === 0 ? 0 : sheet.offsetTop - gap;
 }
 
-export default function usePageWindow(count, textOnly, mapped) {
-  const pane = useRef(null);
-  const stack = useRef(null);
-  const jump = useRef(null);
-  const anchor = useRef({ index: 0, align: "start" });
+export default function usePageWindow(
+  count: number,
+  textOnly: boolean,
+  mapped: boolean
+) {
+  const pane = useRef<HTMLDivElement>(null);
+  const stack = useRef<HTMLDivElement>(null);
+  const jump = useRef<((page: number) => void) | null>(null);
+  const anchor = useRef<Anchor>({ index: 0, align: "start" });
   const horizontal = useRef(0.5);
   const [range, setRange] = useState({ first: 0, last: 1, active: 1 });
 
   useLayoutEffect(() => {
+    if (!pane.current || !stack.current) return;
     const view = pane.current;
     // A legacy transcript has no physical page positions. Keep the PDF
     // anchor intact when switching to the unpaginated text on small screens.
@@ -54,13 +74,14 @@ export default function usePageWindow(count, textOnly, mapped) {
       view.scrollTop = 0;
       return;
     }
+    // A live collection follows page reordering even when the count is fixed.
     const sheets = stack.current.children;
     const layout = { view, sheets };
     if (anchor.current.index >= count)
       anchor.current = { index: 0, align: "start" };
 
-    let lastTop;
-    let panWidth;
+    let lastTop: number;
+    let panWidth: number;
     function update() {
       const height = view.clientHeight;
       const top = view.scrollTop;
@@ -129,6 +150,6 @@ export default function usePageWindow(count, textOnly, mapped) {
     };
   }, [count, textOnly, mapped]);
 
-  const go = useCallback((number) => jump.current(number), []);
+  const go = useCallback((page: number) => jump.current?.(page), []);
   return { pane, stack, range, jump: go };
 }

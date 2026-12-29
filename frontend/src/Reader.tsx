@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Combine,
   Download,
@@ -13,20 +13,30 @@ import {
   deleteDocument,
   downloadDocumentUrl,
   getDocument,
-} from "../../api/generated/core.js";
-import PdfReader from "./PdfReader.jsx";
-import DeletePopup from "./DeletePopup.jsx";
-import { Btn, Sheet, Status, date, preview } from "./DocumentDisplay.jsx";
-import { DuplicateMatches } from "./Duplicates.jsx";
-import { CollectionPicker } from "./Collections.jsx";
-import OcrPages, { splitOcrPages } from "./OcrPages.jsx";
-import { locatePassage, revealPassage } from "./searchPassage.js";
-import { cachedDetail, freshness, rememberDetail } from "./readerCache.js";
-import { activity } from "./processing.js";
+  type Document as LoomDocument,
+  type DocumentDetail,
+  type DownloadDocumentParams,
+} from "../../api/generated/core.ts";
+import PdfReader from "./PdfReader";
+import DeletePopup from "./DeletePopup";
+import { Btn, Sheet, Status, date, preview } from "./DocumentDisplay";
+import { DuplicateMatches } from "./Duplicates";
+import { CollectionPicker, type useCollections } from "./Collections";
+import { pagesContaining } from "./documentPage";
+import { errorMessage } from "./errors";
+import OcrPages, { splitOcrPages } from "./OcrPages";
+import { locatePassage, revealPassage } from "./searchPassage";
+import { cachedDetail, freshness, rememberDetail } from "./readerCache";
+import { activity } from "./processing";
 
 const wideReader = window.matchMedia("(min-width: 1100px)");
 
-function DownloadLink({ doc, variant }) {
+type DownloadProps = {
+  doc: LoomDocument;
+  variant?: DownloadDocumentParams["variant"];
+};
+
+function DownloadLink({ doc, variant }: DownloadProps) {
   const label = "Download " + (variant || "original");
   return (
     <a
@@ -45,8 +55,8 @@ function DownloadLink({ doc, variant }) {
   );
 }
 
-function documentQuery(id) {
-  return {
+function documentQuery(id: number) {
+  return queryOptions<DocumentDetail>({
     queryKey: ["document", id],
     queryFn: async ({ client, signal }) => {
       const doc = await getDocument({ id }, { signal });
@@ -56,14 +66,10 @@ function documentQuery(id) {
       // opened. Refresh affected windows once so repeated opens remain hits.
       if (doc.detail_revision && !activity(doc))
         client.invalidateQueries(
-          {
-            queryKey: ["documents"],
-            predicate: ({ state }) =>
-              state.data?.documents.some(
-                (row) =>
-                  row.id === id && row.detail_revision !== doc.detail_revision
-              ),
-          },
+          pagesContaining(
+            (row) =>
+              row.id === id && row.detail_revision !== doc.detail_revision
+          ),
           { cancelRefetch: false }
         );
       return doc;
@@ -73,8 +79,26 @@ function documentQuery(id) {
     refetchOnWindowFocus: true,
     refetchInterval: ({ state }) => (activity(state.data) ? 3000 : false),
     gcTime: 0,
-  };
+  });
 }
+
+export type DocumentChange = { reprocess: true } | { pages: number[] };
+
+type ReaderProps = {
+  d: LoomDocument | DocumentDetail;
+  title: (doc: LoomDocument) => string;
+  close: () => void;
+  q: string;
+  star: (doc: LoomDocument) => ReactNode;
+  onDeleted: (doc: LoomDocument) => void;
+  collections: ReturnType<typeof useCollections>;
+  merge: (doc: LoomDocument) => void;
+  onOpen: (doc: DocumentDetail) => void;
+  onRefresh: () => void;
+  draft: boolean;
+  setDraft: (editing: boolean) => void;
+  updateDocument: (doc: LoomDocument, change: DocumentChange) => Promise<void>;
+};
 
 export default function Reader({
   d: initial,
@@ -90,12 +114,12 @@ export default function Reader({
   draft,
   setDraft,
   updateDocument,
-}) {
+}: ReaderProps) {
   const client = useQueryClient();
   const [saved] = useState(() => cachedDetail(initial));
   const { data, error, refetch } = useQuery({
     ...documentQuery(initial.id),
-    initialData: saved ?? (initial.content != null ? initial : undefined),
+    initialData: saved ?? ("content" in initial ? initial : undefined),
     initialDataUpdatedAt: saved ? undefined : 0,
     enabled: !draft,
   });
@@ -104,22 +128,22 @@ export default function Reader({
   // even when several untitled uploads are still waiting for OCR.
   const d = { ...current, title: title(current) };
 
-  const ref = useRef(null);
+  const ref = useRef<HTMLDialogElement>(null);
   const canPreview = preview(d);
   const [zoom, scale] = useState(100),
     [text, show] = useState(!canPreview || Boolean(q && initial.snippet_range));
   const [uncorrected, setUncorrected] = useState(false);
-  const corrected = canPreview && Boolean(d.page_corrections?.length);
+  const corrected = canPreview && Boolean(data?.page_corrections?.length);
   const original = (corrected && uncorrected) || undefined;
 
   const pdf = canPreview && d.mime === "application/pdf";
   const [wide, setWide] = useState(wideReader.matches);
   const split = pdf && wide;
-  const pages = React.useMemo(
+  const pages = useMemo(
     () => (pdf && data ? splitOcrPages(data) : null),
     [pdf, data]
   );
-  const passage = React.useMemo(
+  const passage = useMemo(
     () => (q ? locatePassage(initial, data) : null),
     [initial, data, q]
   );
@@ -135,7 +159,7 @@ export default function Reader({
     try {
       await updateDocument(d, { reprocess: true });
     } catch (err) {
-      setRequestError(err.message);
+      setRequestError(errorMessage(err));
       refetch();
     } finally {
       setSubmitting(false);
@@ -148,17 +172,19 @@ export default function Reader({
     !data || editable
       ? ""
       : busy
-      ? "Waiting for processing"
-      : !pages
-      ? "Page boundaries unavailable"
-      : "Editing unavailable";
-  function renderPages(order) {
+        ? "Waiting for processing"
+        : !pages
+          ? "Page boundaries unavailable"
+          : "Editing unavailable";
+  function renderPages(order: number[]) {
     if (!pages) return transcript;
     const preview = order.map((original, index) => ({
       ...pages[original - 1],
       page: index + 1,
     }));
-    return <OcrPages {...{ data, q, passage, error, refetch }} pages={preview} />;
+    return (
+      <OcrPages {...{ data, q, passage, error, refetch }} pages={preview} />
+    );
   }
 
   useEffect(() => {
@@ -168,15 +194,20 @@ export default function Reader({
   }, []);
 
   useEffect(() => {
-    ref.current.showModal();
-    ref.current.querySelector(".reader-pages")?.focus({ preventScroll: true });
+    const dialog = ref.current;
+    if (!dialog) return;
+    dialog.showModal();
+    dialog
+      .querySelector<HTMLElement>(".reader-pages")
+      ?.focus({ preventScroll: true });
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = "";
     };
   }, []);
   useEffect(() => {
-    if (passage) return revealPassage(ref.current);
+    if (!passage) return;
+    return revealPassage(ref.current);
   }, [passage?.start, passage?.end]);
 
   const controls = (
@@ -244,9 +275,8 @@ export default function Reader({
             <small>{date(d.date)}</small>
           </div>
           <DuplicateMatches
-            matches={d.duplicate_matches}
+            matches={data?.duplicate_matches}
             disabled={draft}
-            date={date}
             load={(id) =>
               cachedDetail({ id }) ?? client.fetchQuery(documentQuery(id))
             }
@@ -330,7 +360,7 @@ export default function Reader({
             revision={d.revision}
             onStale={refetch}
             original={original}
-            corrections={d.page_corrections}
+            corrections={data?.page_corrections}
             editable={editable}
             editHint={editHint}
             renderPages={renderPages}
@@ -365,7 +395,7 @@ export default function Reader({
                   style={{ width: zoom + "%", maxWidth: zoom * 8 + "px" }}
                 >
                   <Sheet
-                    key={d.revision + !!original}
+                    key={`${d.revision}:${!!original}`}
                     big
                     d={d}
                     original={original}

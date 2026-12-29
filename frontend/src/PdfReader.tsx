@@ -1,4 +1,5 @@
-import React, {
+import {
+  type ReactNode,
   useEffect,
   useId,
   useLayoutEffect,
@@ -7,12 +8,38 @@ import React, {
   useState,
 } from "react";
 import { FileText, PanelLeft, ScanText } from "lucide-react";
-import PdfPage, { usePdf } from "./PdfPage.jsx";
-import usePageWindow from "./usePageWindow.js";
+import type { PageCorrection } from "../../api/generated/core.ts";
+import PdfPage, { usePdf } from "./PdfPage";
+import usePageWindow from "./usePageWindow";
 import "./PdfReader.css";
-import { EditToolbar, PageRail, usePageEditor } from "./PageEditor.jsx";
+import {
+  EditToolbar,
+  PageRail,
+  focusThumbnail,
+  usePageEditor,
+} from "./PageEditor";
 
 const compact = window.matchMedia("(max-width: 680px)");
+
+type PdfReaderProps = {
+  id: number;
+  count: number;
+  revision?: string;
+  original?: boolean;
+  corrections?: PageCorrection[];
+  editable: boolean;
+  editHint: string;
+  onSavePages: (pages: number[]) => Promise<void>;
+  onStale: () => void;
+  onEditingChange: (editing: boolean) => void;
+  renderPages: (order: number[]) => ReactNode;
+  zoom: number;
+  hidden: boolean;
+  split: boolean;
+  transcript: ReactNode;
+  mapped: boolean;
+  children: ReactNode;
+};
 
 export default function PdfReader({
   id,
@@ -32,7 +59,7 @@ export default function PdfReader({
   transcript,
   mapped,
   children,
-}) {
+}: PdfReaderProps) {
   const editor = usePageEditor(
     originalCount,
     editable,
@@ -54,7 +81,7 @@ export default function PdfReader({
   const [narrow, setNarrow] = useState(compact.matches);
   const [collapsed, setCollapsed] = useState(false);
   const [drawer, setDrawer] = useState(false);
-  const rail = useRef(null);
+  const rail = useRef<HTMLDivElement>(null);
   const railId = useId();
   const hasRail = originalCount > 1;
   const open = !hidden && hasRail && (narrow ? drawer : !collapsed);
@@ -76,18 +103,17 @@ export default function PdfReader({
     if (number == null) return;
     editor.focus.current = null;
     jump(number);
-    const target = open
-      ? rail.current.children[number - 1]?.querySelector(".pdf-thumb")
-      : pane.current;
-    target?.focus({ preventScroll: true });
+    if (open) focusThumbnail(rail.current, number);
+    else pane.current?.focus({ preventScroll: true });
   });
 
   useEffect(() => {
     if (hidden) setDrawer(false);
     if (!drawer || !open) return;
-    const dialog = pane.current.closest("dialog");
+    const dialog = pane.current?.closest("dialog");
+    if (!dialog) return;
     // Dismiss the drawer before the parent reader handles Escape.
-    function dismiss(event) {
+    function dismiss(event: Event) {
       if (event.target !== dialog) return;
       event.preventDefault();
       event.stopPropagation();
@@ -97,7 +123,7 @@ export default function PdfReader({
     return () => dialog.removeEventListener("cancel", dismiss, true);
   }, [drawer, open, pane, hidden]);
 
-  function go(number) {
+  function go(number: number) {
     jump(number);
     setDrawer(false);
   }

@@ -1,12 +1,15 @@
-import { useState } from "react";
+import { useState, type DragEvent } from "react";
 
 // Page and merge drags share the insertion rule, but each accepts only its
 // own transfer type. Never intercept files dropped for upload.
-export default function useDragOrder(type, move) {
-  const [drag, setDrag] = useState(null);
+export default function useDragOrder(
+  type: string,
+  move: (from: number, to: number) => void
+) {
+  const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
   const end = () => setDrag(null);
 
-  function target(event, to) {
+  function target(event: DragEvent, to: number) {
     if (!drag || !Array.from(event.dataTransfer.types).includes(type)) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "move";
@@ -16,12 +19,16 @@ export default function useDragOrder(type, move) {
     } else if (drag.to !== to) setDrag({ ...drag, to });
   }
 
-  function row(index, value) {
-    const over = (event) => target(event, index);
+  function row(index: number, value: number | null) {
+    const over = (event: DragEvent) => target(event, index);
     const inserting = drag?.to === index && drag.from !== index;
     return {
-      "data-insert": inserting ? (drag.from < index ? "after" : "before") : undefined,
-      onDragStart(event) {
+      "data-insert": inserting
+        ? drag.from < index
+          ? "after"
+          : "before"
+        : undefined,
+      onDragStart(event: DragEvent) {
         if (value == null) return;
         event.dataTransfer.effectAllowed = "move";
         event.dataTransfer.setData(type, String(value));

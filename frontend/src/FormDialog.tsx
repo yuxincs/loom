@@ -1,12 +1,29 @@
-import React, { useEffect, useRef } from "react";
+import {
+  useEffect,
+  useRef,
+  type ComponentPropsWithoutRef,
+  type ReactNode,
+  type SubmitEventHandler,
+} from "react";
 import { X } from "lucide-react";
+
+type Controls = {
+  busy: boolean;
+  close: () => void;
+};
+
+type DialogProps = Controls &
+  ComponentPropsWithoutRef<"dialog"> & {
+    focusInput?: boolean;
+  };
 
 // A picker can open over the reader. Keep its scroll lock in place when
 // the nested dialog closes, and suppress dismissal during a pending save.
-export function Dialog({ busy, close, focusInput, ...props }) {
-  const modal = useRef(null);
+export function Dialog({ busy, close, focusInput, ...props }: DialogProps) {
+  const modal = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = modal.current;
+    if (!dialog) return;
     const overflow = document.body.style.overflow;
     dialog.showModal();
     if (focusInput) dialog.querySelector("input")?.focus();
@@ -33,6 +50,16 @@ export function Dialog({ busy, close, focusInput, ...props }) {
   );
 }
 
+type FormDialogProps = Controls & {
+  title: string;
+  titleId?: string;
+  className: string;
+  closeLabel?: string;
+  submit?: SubmitEventHandler<HTMLFormElement>;
+  tools?: ReactNode;
+  children: ReactNode;
+};
+
 export default function FormDialog({
   title,
   titleId,
@@ -43,7 +70,7 @@ export default function FormDialog({
   submit,
   tools,
   children,
-}) {
+}: FormDialogProps) {
   return (
     <Dialog
       className={`form-dialog ${className}`}

@@ -1,10 +1,13 @@
-import React, { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import { AlertCircle, FileText, LoaderCircle } from "lucide-react";
-import { getThumbnailUrl } from "../../api/generated/core.js";
-import ThumbnailImage from "./ThumbnailImage.jsx";
-import { activity } from "./processing.js";
+import {
+  getThumbnailUrl,
+  type Document as LoomDocument,
+} from "../../api/generated/core.ts";
+import ThumbnailImage from "./ThumbnailImage";
+import { activity } from "./processing";
 
-export const date = (iso) =>
+export const date = (iso: string) =>
   iso
     ? new Date(iso.slice(0, 10) + "T12:00:00").toLocaleDateString("en-US", {
         month: "short",
@@ -12,11 +15,12 @@ export const date = (iso) =>
         year: "numeric",
       })
     : "Undated";
-export const format = (d) => (d.mime?.split("/")[1] || "File").toUpperCase();
-export const preview = (d) =>
+export const format = (d: LoomDocument) =>
+  (d.mime?.split("/")[1] || "File").toUpperCase();
+export const preview = (d: LoomDocument) =>
   d.original && ["PDF", "JPEG", "PNG"].includes(format(d));
 
-export function Status({ doc }) {
+export function Status({ doc }: { doc: LoomDocument }) {
   const label = activity(doc);
   if (label)
     return (
@@ -35,11 +39,16 @@ export function Status({ doc }) {
   return null;
 }
 
-export function Btn({ label, ...props }) {
+export function Btn({
+  label,
+  ...props
+}: ComponentProps<"button"> & { label: string }) {
   return <button title={label} aria-label={label} {...props} />;
 }
 
-export function Sheet({ d, big = false, original }) {
+type SheetProps = { d: LoomDocument; big?: boolean; original?: boolean };
+
+export function Sheet({ d, big = false, original }: SheetProps) {
   const [bad, fail] = useState(false);
   return bad || !preview(d) ? (
     <div className="empty">

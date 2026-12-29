@@ -1,10 +1,25 @@
-import { downloadDocumentUrl } from "../../api/generated/core.js";
-import { activity } from "./processing.js";
-import { forgetThumbnails } from "./ThumbnailImage.jsx";
+import {
+  downloadDocumentUrl,
+  type Document as LoomDocument,
+  type DocumentDetail,
+} from "../../api/generated/core.ts";
+import { activity } from "./processing";
+import { forgetThumbnails } from "./ThumbnailImage";
+
+type PdfRange = { bytes: Uint8Array<ArrayBuffer>; length: number };
+
+type CacheEntry = {
+  revision?: string;
+  detail?: DocumentDetail;
+  checked: number;
+  textBytes: number;
+  pdfBytes: number;
+  ranges: Map<string, PdfRange>;
+};
 
 // One library per tab. Share a single recency order and memory budget between
 // the transcript and the PDF. Never retain workers, page canvases or DOM nodes.
-const entries = new Map();
+const entries = new Map<number, CacheEntry>();
 const capacity = 16;
 const budget = 64 * 1024 * 1024;
 export const freshness = 5 * 60 * 1000;
@@ -19,22 +34,28 @@ function trim() {
   }
 }
 
-function visit(id, revision) {
+function visit(id: number, revision?: string) {
   let item = entries.get(id);
   if (!item || item.revision !== revision)
-    item = { revision, textBytes: 0, pdfBytes: 0, ranges: new Map() };
+    item = {
+      revision,
+      checked: 0,
+      textBytes: 0,
+      pdfBytes: 0,
+      ranges: new Map(),
+    };
   entries.delete(id);
   if (revision) entries.set(id, item);
   trim();
   return item;
 }
 
-function dropText(item) {
+function dropText(item: CacheEntry) {
   item.detail = undefined;
   item.textBytes = 0;
 }
 
-export function forgetPdf(id, revision) {
+export function forgetPdf(id: number, revision?: string) {
   const item = entries.get(id);
   if (item && item.revision === revision) {
     item.ranges.clear();
@@ -42,7 +63,7 @@ export function forgetPdf(id, revision) {
   }
 }
 
-export function forgetReaders(ids) {
+export function forgetReaders(ids: readonly number[]) {
   for (const id of ids) {
     entries.delete(id);
     forgetThumbnails(id);
@@ -55,9 +76,12 @@ export function forgetReaders(ids) {
 
 // A newly fetched window can validate or invalidate a detail. Merely
 // scrolling past a document must never promote it or populate the cache.
-export function checkSummaries(rows, changed) {
+export function checkSummaries(
+  rows: readonly LoomDocument[],
+  changed: (id: number) => void
+) {
   for (const doc of rows) {
-    forgetThumbnails(doc.id, doc.original && doc.revision);
+    forgetThumbnails(doc.id, doc.original ? doc.revision : undefined);
     const item = entries.get(doc.id);
     if (!item) continue;
     if (item.revision !== doc.revision || (!doc.original && item.pdfBytes)) {
@@ -72,19 +96,26 @@ export function checkSummaries(rows, changed) {
   }
 }
 
-export function cachedDetail({ id, revision, detail_revision }) {
+export function cachedDetail({
+  id,
+  revision,
+  detail_revision,
+}: Pick<LoomDocument, "id" | "revision" | "detail_revision">) {
   const item = entries.get(id);
   if (!item?.detail || Date.now() - item.checked >= freshness) return;
   // The duplicate picker knows just an ID. A list row also supplies both
   // versions. Never accept a known mismatch, even within the freshness window.
   if (revision != null && revision !== item.revision) return;
-  if (detail_revision != null && detail_revision !== item.detail.detail_revision)
+  if (
+    detail_revision != null &&
+    detail_revision !== item.detail.detail_revision
+  )
     return;
   return visit(id, item.revision).detail;
 }
 
-export function rememberDetail(doc) {
-  forgetThumbnails(doc.id, doc.original && doc.revision);
+export function rememberDetail(doc: DocumentDetail) {
+  forgetThumbnails(doc.id, doc.original ? doc.revision : undefined);
   const previous = entries.get(doc.id);
   if (previous && previous.revision !== doc.revision) entries.delete(doc.id);
   else if (previous) dropText(previous);
@@ -111,10 +142,14 @@ export function rememberDetail(doc) {
 // Keep exactly the byte ranges the reader needs, including for large PDFs.
 // PDF.js transfers the returned ArrayBuffer to a worker, detaching it.
 // Always give the worker its own copy and only store complete responses.
-export function pdfSource(id, revision, signal) {
+export function pdfSource(
+  id: number,
+  revision: string | undefined,
+  signal: AbortSignal
+) {
   const item = visit(id, revision);
   const url = downloadDocumentUrl({ id, revision });
-  return async (begin, end) => {
+  return async (begin: number, end: number): Promise<PdfRange> => {
     const key = `${begin}-${end}`;
     const cached = item.ranges.get(key);
     if (cached) return { bytes: cached.bytes.slice(), length: cached.length };
@@ -132,10 +167,11 @@ export function pdfSource(id, revision, signal) {
     let length = bytes.length;
     if (response.status === 206) {
       const range = /^bytes (\d+)-(\d+)\/(\d+)$/i.exec(
-        response.headers.get("Content-Range")
+        response.headers.get("Content-Range") ?? ""
       );
       length = Number(range?.[3]);
       if (
+        !range ||
         !Number.isSafeInteger(length) ||
         Number(range[1]) !== begin ||
         Number(range[2]) + 1 !== Math.min(end, length) ||

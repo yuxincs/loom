@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   Check,
@@ -14,23 +14,32 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { mergeDocuments } from "../../api/generated/core.js";
-import { fetchDocumentPage, useDocumentPages } from "./documentPage.js";
-import { Dialog } from "./FormDialog.jsx";
-import useDragOrder from "./useDragOrder.js";
+import {
+  mergeDocuments,
+  type Document as LoomDocument,
+  type DocumentDetail,
+  type DocumentPage,
+  type MergeSource,
+} from "../../api/generated/core.ts";
+import { fetchDocumentPage, useDocumentPages } from "./documentPage";
+import { errorMessage } from "./errors";
+import { Dialog } from "./FormDialog";
+import useDragOrder from "./useDragOrder";
 import "./MergeDocuments.css";
 
 const limit = 100;
 const batchSize = 50;
 const finePointer = window.matchMedia("(pointer: fine)");
 const dragType = "application/x-loom-merge-source";
-const formats = {
+const formats: Record<string, string | undefined> = {
   "application/pdf": "PDF",
   "image/jpeg": "JPEG",
   "image/png": "PNG",
 };
 
-function unavailable(doc) {
+type SelectedSource = LoomDocument & MergeSource;
+
+function unavailable(doc: LoomDocument) {
   if (!doc.original) return "Original unavailable";
   if (!Object.hasOwn(formats, doc.mime)) return "Unsupported format";
   if (doc.status === "processing") return "Processing";
@@ -38,7 +47,11 @@ function unavailable(doc) {
   return "";
 }
 
-function details(doc) {
+function canMerge(doc: LoomDocument): doc is SelectedSource {
+  return !unavailable(doc);
+}
+
+function details(doc: LoomDocument) {
   const reason = unavailable(doc);
   if (reason) return reason;
   const pages =
@@ -46,7 +59,7 @@ function details(doc) {
   return [formats[doc.mime], pages, doc.date].filter(Boolean).join(" · ");
 }
 
-function SourceLabel({ doc }) {
+function SourceLabel({ doc }: { doc: LoomDocument }) {
   return (
     <span className="merge-label">
       <b title={doc.title}>{doc.title}</b>
@@ -55,9 +68,9 @@ function SourceLabel({ doc }) {
   );
 }
 
-function batch(q, index) {
+function batch(q: string, index: number) {
   const offset = index * batchSize;
-  return {
+  return queryOptions<DocumentPage>({
     queryKey: ["documents", "merge", q, offset],
     queryFn: ({ signal }) =>
       fetchDocumentPage(
@@ -70,11 +83,18 @@ function batch(q, index) {
       state.data?.documents.some((doc) => doc.status === "processing")
         ? 3000
         : false,
-  };
+  });
 }
 
-function Picker({ q, selected, toggle, busy }) {
-  const scroll = useRef(null);
+type PickerProps = {
+  q: string;
+  selected: SelectedSource[];
+  toggle: (doc: LoomDocument) => void;
+  busy: boolean;
+};
+
+function Picker({ q, selected, toggle, busy }: PickerProps) {
+  const scroll = useRef<HTMLDivElement>(null);
   const first = useQuery(batch(q, 0));
   const count = first.data?.total ?? 0;
   const rows = useVirtualizer({
@@ -131,8 +151,7 @@ function Picker({ q, selected, toggle, busy }) {
                   data-id={doc.id}
                   disabled={
                     busy ||
-                    (!checked &&
-                      (!!unavailable(doc) || selected.length === limit))
+                    (!checked && (!canMerge(doc) || selected.length === limit))
                   }
                   onClick={() => toggle(doc)}
                 >
@@ -149,9 +168,15 @@ function Picker({ q, selected, toggle, busy }) {
   );
 }
 
-function MergeOrder({ selected, change, busy }) {
+type MergeOrderProps = {
+  selected: SelectedSource[];
+  change: (next: SelectedSource[]) => void;
+  busy: boolean;
+};
+
+function MergeOrder({ selected, change, busy }: MergeOrderProps) {
   const drag = useDragOrder(dragType, move);
-  const list = useRef(null);
+  const list = useRef<HTMLOListElement>(null);
   const previousSize = useRef(selected.length);
   useEffect(() => {
     if (selected.length > previousSize.current)
@@ -159,7 +184,7 @@ function MergeOrder({ selected, change, busy }) {
     previousSize.current = selected.length;
   }, [selected.length]);
 
-  function move(from, to) {
+  function move(from: number, to: number) {
     if (from === to || busy) return;
     const next = [...selected];
     next.splice(to, 0, ...next.splice(from, 1));
@@ -234,13 +259,23 @@ function MergeOrder({ selected, change, busy }) {
   );
 }
 
-export default function MergeDocuments({ initial, close, onMerged }) {
-  const attempt = useRef(null);
+type MergeDocumentsProps = {
+  initial: LoomDocument | null;
+  close: () => void;
+  onMerged: (doc: DocumentDetail, removed: number[]) => void;
+};
+
+export default function MergeDocuments({
+  initial,
+  close,
+  onMerged,
+}: MergeDocumentsProps) {
+  const attempt = useRef<string | null>(null);
   const client = useQueryClient();
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState(() =>
-    initial && !unavailable(initial) ? [initial] : []
+  const [selected, setSelected] = useState<SelectedSource[]>(() =>
+    initial && canMerge(initial) ? [initial] : []
   );
   const [deleteSources, setDeleteSources] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -251,16 +286,17 @@ export default function MergeDocuments({ initial, close, onMerged }) {
     return () => clearTimeout(timer);
   }, [input]);
 
-  function change(next, remove = deleteSources) {
+  function change(next: SelectedSource[], remove = deleteSources) {
     attempt.current = null;
     setError("");
     setSelected(next);
     setDeleteSources(remove);
   }
 
-  function toggle(doc) {
+  function toggle(doc: LoomDocument) {
     const remaining = selected.filter((item) => item.id !== doc.id);
-    change(remaining.length < selected.length ? remaining : [...selected, doc]);
+    if (remaining.length < selected.length) change(remaining);
+    else if (canMerge(doc)) change([...selected, doc]);
   }
 
   async function submit() {
@@ -276,7 +312,7 @@ export default function MergeDocuments({ initial, close, onMerged }) {
       });
       onMerged(merged, deleteSources ? selected.map((doc) => doc.id) : []);
     } catch (err) {
-      setError(err.message || "Couldn’t merge these documents.");
+      setError(errorMessage(err, "Couldn’t merge these documents."));
       setBusy(false);
       client.invalidateQueries({ queryKey: ["documents", "merge"] });
     }

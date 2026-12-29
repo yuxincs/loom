@@ -19,6 +19,13 @@ documentation in the same commit. Stage only the hunks that belong to it.
 - Keep the private provider contract in `api/ai.json`. Mark the root and each operation `x-internal: true`. Validate it with `make check-api`. Never publish it under `/docs` or expose model routes from the backend.
 - Preserve existing clients and providers when evolving either contract. Add compatible fields or operations and exercise existing wire formats in the HTTP suite. Version breaking changes separately and preserve the prior path through migration.
 
+## Web frontend
+
+Use strict TypeScript for the React app and Vite config in `frontend/`.
+Import API functions and types from `api/generated/core.ts`. Keep UI state
+types with the components that own them. Run `make typecheck` and use
+`make test-web` for browser checks.
+
 ## Go backend
 
 Keep `backend/main.go` focused on the CLI and process lifecycle. Put backend

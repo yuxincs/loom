@@ -1,4 +1,11 @@
-import React, { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type SubmitEvent,
+} from "react";
 import { createPortal } from "react-dom";
 import {
   Check,
@@ -10,12 +17,32 @@ import {
   UploadCloud,
   X,
 } from "lucide-react";
-import { addDocument } from "../../api/generated/core.js";
-import FileDrop from "./FileDrop.jsx";
-import FormDialog from "./FormDialog.jsx";
+import { addDocument, type DocumentDetail } from "../../api/generated/core.ts";
+import { errorMessage } from "./errors";
+import FileDrop, { type ReceiveFiles } from "./FileDrop";
+import FormDialog from "./FormDialog";
 import "./Upload.css";
 
-function validate(file) {
+type TransferState =
+  | { state: "queued"; file: File }
+  | { state: "sending" }
+  | { state: "saved"; doc: DocumentDetail }
+  | { state: "error"; error: string; file?: File };
+
+type TransferItem = { key: string; name: string } & TransferState;
+type UploadJob = { key: string; file: File };
+
+type UploadsProps = {
+  readerId?: number;
+  deletedIds: number[];
+  showForm: boolean;
+  close: () => void;
+  onAdded: (doc: DocumentDetail, filename: string) => void;
+  onOpen: (doc: DocumentDetail) => boolean;
+  onSubmitted: () => void;
+};
+
+function validate(file: File) {
   if (!/\.(pdf|jpe?g|png)$/i.test(file.name))
     return "Choose a PDF, JPEG, or PNG file.";
   if (file.size > 32 * 1024 * 1024) return "Choose a file up to 32 MiB.";
@@ -31,10 +58,10 @@ export default function Uploads({
   onAdded,
   onOpen,
   onSubmitted,
-}) {
-  const [items, setItems] = useState([]);
-  const [host, setHost] = useState(null);
-  const queue = useRef([]);
+}: UploadsProps) {
+  const [items, setItems] = useState<TransferItem[]>([]);
+  const [host, setHost] = useState<HTMLDialogElement | null>(null);
+  const queue = useRef<UploadJob[]>([]);
   const active = useRef(0);
 
   useEffect(() => {
@@ -42,15 +69,16 @@ export default function Uploads({
     if (readerId || deletedIds.length)
       setItems((list) =>
         list.filter(
-          ({ doc }) =>
-            !doc || (doc.id !== readerId && !deletedIds.includes(doc.id))
+          (item) =>
+            item.state !== "saved" ||
+            (item.doc.id !== readerId && !deletedIds.includes(item.doc.id))
         )
       );
   }, [readerId, deletedIds]);
 
   // Keep feedback above the dialog where the user dropped their files.
   // React can unmount the dialog directly, without a native close event.
-  React.useLayoutEffect(() => {
+  useLayoutEffect(() => {
     if (host && !host.isConnected) setHost(null);
   });
   useEffect(() => {
@@ -60,30 +88,35 @@ export default function Uploads({
     return () => host.removeEventListener("close", closed);
   }, [host]);
 
-  function update(key, changes) {
+  function update(key: string, next: TransferState) {
     setItems((list) =>
-      list.map((item) => (item.key === key ? { ...item, ...changes } : item))
+      list.map((item) =>
+        item.key === key ? { key, name: item.name, ...next } : item
+      )
     );
   }
 
   // Limit simultaneous file transfers. Each response publishes its document
   // independently, even if a sibling is still uploading or needs a retry.
   async function sendNext() {
-    if (active.current >= 3 || !queue.current.length) return;
-    const { key, file } = queue.current.shift();
+    if (active.current >= 3) return;
+    const job = queue.current.shift();
+    if (!job) return;
+    const { key, file } = job;
     active.current++;
     update(key, { state: "sending" });
     try {
       const doc = await addDocument({ file, "Idempotency-Key": key });
-      update(key, { state: "saved", file: null, doc });
+      update(key, { state: "saved", doc });
       onAdded(doc, file.name);
     } catch (err) {
       update(key, {
         state: "error",
+        file,
         error:
           err instanceof TypeError
             ? "Couldn’t reach Loom."
-            : err.message || "Upload failed.",
+            : errorMessage(err, "Upload failed."),
       });
     } finally {
       active.current--;
@@ -91,33 +124,31 @@ export default function Uploads({
     }
   }
 
-  function enqueue(files, dialog = null) {
+  function enqueue(files: File[], dialog: HTMLDialogElement | null = null) {
     setHost(dialog);
-    const batch = files.map((file) => {
+    const batch = files.map<TransferItem>((file) => {
       const error = validate(file);
-      return {
-        key: crypto.randomUUID(),
-        name: file.name,
-        file: error ? null : file,
-        state: error ? "error" : "queued",
-        error,
-      };
+      const key = crypto.randomUUID();
+      const name = file.name;
+      return error
+        ? { key, name, state: "error", error }
+        : { key, name, state: "queued", file };
     });
     setItems((list) => [...list, ...batch]);
     for (const item of batch) {
-      if (!item.file) continue;
+      if (item.state !== "queued") continue;
       queue.current.push(item);
       sendNext();
     }
   }
 
-  function retry(item) {
-    update(item.key, { state: "queued", error: "" });
-    queue.current.push(item);
+  function retry(key: string, file: File) {
+    update(key, { state: "queued", file });
+    queue.current.push({ key, file });
     sendNext();
   }
 
-  function dismiss(key) {
+  function dismiss(key: string) {
     setItems((list) => list.filter((item) => item.key !== key));
   }
 
@@ -166,12 +197,20 @@ export default function Uploads({
   );
 }
 
-function Transfer({ item, retry, dismiss, onOpen }) {
-  const { name, file, state, doc, error } = item;
+type TransferProps = {
+  item: TransferItem;
+  retry: (key: string, file: File) => void;
+  dismiss: () => void;
+  onOpen: UploadsProps["onOpen"];
+};
+
+function Transfer({ item, retry, dismiss, onOpen }: TransferProps) {
+  const { name, state } = item;
   const saved = state === "saved";
-  const duplicate = doc?.upload_duplicate;
+  const duplicate = saved && item.doc.upload_duplicate;
   const failed = state === "error";
-  const remove = React.useEffectEvent(dismiss);
+  const retryFile = failed && item.file;
+  const remove = useEffectEvent(dismiss);
   useEffect(() => {
     if (!saved || duplicate) return;
     const timer = setTimeout(remove, 7000);
@@ -193,7 +232,7 @@ function Transfer({ item, retry, dismiss, onOpen }) {
         <button
           className="transfer-open"
           onClick={() => {
-            if (onOpen(doc)) dismiss();
+            if (onOpen(item.doc)) dismiss();
           }}
         >
           <span title={name}>
@@ -206,7 +245,7 @@ function Transfer({ item, retry, dismiss, onOpen }) {
         <div className="transfer-info">
           <span title={name}>{name}</span>
           {failed ? (
-            <div role="alert">{error}</div>
+            <div role="alert">{item.error}</div>
           ) : state === "queued" ? (
             "Queued"
           ) : (
@@ -214,7 +253,9 @@ function Transfer({ item, retry, dismiss, onOpen }) {
           )}
         </div>
       )}
-      {failed && file && <button onClick={() => retry(item)}>Retry</button>}
+      {retryFile && (
+        <button onClick={() => retry(item.key, retryFile)}>Retry</button>
+      )}
       {(saved || failed) && (
         <button aria-label={"Dismiss " + name} onClick={dismiss}>
           <X />
@@ -224,25 +265,31 @@ function Transfer({ item, retry, dismiss, onOpen }) {
   );
 }
 
-function UploadDialog({ close, onAdded, onBatch }) {
-  const picker = useRef(null);
-  const attempt = useRef(null);
-  const [files, setFiles] = useState([]);
+type UploadDialogProps = {
+  close: () => void;
+  onAdded: (doc: DocumentDetail, filename: string, key: string) => void;
+  onBatch: ReceiveFiles;
+};
+
+function UploadDialog({ close, onAdded, onBatch }: UploadDialogProps) {
+  const picker = useRef<HTMLInputElement>(null);
+  const attempt = useRef<{ title: string; key: string } | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const file = files[0];
   const many = files.length > 1;
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  function choose(selection) {
-    if (!selection.length || busy) return;
+  function choose(selection: File[] | FileList | null) {
+    if (!selection?.[0] || busy) return;
     attempt.current = null;
     const problem = selection.length === 1 ? validate(selection[0]) : "";
     setError(problem);
     setFiles(problem ? [] : Array.from(selection));
   }
 
-  async function submit(e) {
+  async function submit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!file || busy) return;
     if (many) {
@@ -269,7 +316,7 @@ function UploadDialog({ close, onAdded, onBatch }) {
         attempt.current.key
       );
     } catch (err) {
-      setError(err.message || "Upload failed. Please try again.");
+      setError(errorMessage(err, "Upload failed. Please try again."));
       setBusy(false);
     }
   }
@@ -299,7 +346,7 @@ function UploadDialog({ close, onAdded, onBatch }) {
         className="dropzone"
         type="button"
         disabled={busy}
-        onClick={() => picker.current.click()}
+        onClick={() => picker.current?.click()}
       >
         {file ? <FileText /> : <UploadCloud />}
         <strong>
@@ -311,8 +358,8 @@ function UploadDialog({ close, onAdded, onBatch }) {
           {many
             ? "Titles will be suggested automatically"
             : file
-            ? (file.size / 1048576).toFixed(2) + " MB · Choose another file"
-            : "PDF, JPEG, or PNG · Up to 32 MiB"}
+              ? (file.size / 1048576).toFixed(2) + " MB · Choose another file"
+              : "PDF, JPEG, or PNG · Up to 32 MiB"}
         </span>
       </button>
       {!many && (

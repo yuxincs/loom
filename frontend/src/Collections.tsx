@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from "react";
-import DeletePopup from "./DeletePopup.jsx";
-import FormDialog from "./FormDialog.jsx";
+import { useEffect, useRef, useState, type SubmitEvent } from "react";
+import DeletePopup from "./DeletePopup";
+import { errorMessage } from "./errors";
+import FormDialog from "./FormDialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
@@ -17,7 +18,9 @@ import {
   listCollections,
   removeCollectionDocument,
   updateCollection,
-} from "../../api/generated/core.js";
+  type Collection,
+  type Document as LoomDocument,
+} from "../../api/generated/core.ts";
 
 export function useCollections() {
   const client = useQueryClient();
@@ -31,7 +34,7 @@ export function useCollections() {
 
   // A match can finish before the next refresh. Watch the counts as well
   // as the queue, including the last decision in a batch.
-  const previous = useRef();
+  const previous = useRef<Map<number, Collection> | null>(null);
   useEffect(() => {
     if (!query.data) return;
     const next = new Map(query.data.collections.map((item) => [item.id, item]));
@@ -59,12 +62,24 @@ export function useCollections() {
   return query;
 }
 
-function CollectionIcon({ item }) {
+function CollectionIcon({ item }: { item: Collection }) {
   if (item.pending) return <LoaderCircle className="spin" />;
   return item.description ? <FolderSearch /> : <Folder />;
 }
 
-export function CollectionNav({ query, selected, select, create }) {
+type CollectionNavProps = {
+  query: ReturnType<typeof useCollections>;
+  selected?: number;
+  select: (id: number) => void;
+  create: () => void;
+};
+
+export function CollectionNav({
+  query,
+  selected,
+  select,
+  create,
+}: CollectionNavProps) {
   const items = query.data?.collections ?? [];
   return (
     <>
@@ -111,19 +126,26 @@ export function CollectionNav({ query, selected, select, create }) {
   );
 }
 
+type CollectionEditorProps = {
+  item?: Collection | null;
+  close: () => void;
+  onSaved: (saved?: Collection) => void;
+  addDocument?: boolean;
+};
+
 export function CollectionEditor({
   item,
   close,
   onSaved,
   addDocument = false,
-}) {
+}: CollectionEditorProps) {
   const client = useQueryClient();
   const [name, setName] = useState(item?.name ?? "");
   const [description, setDescription] = useState(item?.description ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  async function save(deleting = false) {
+  async function save(deleting?: Collection) {
     if (busy || (!deleting && !name.trim())) return;
     setBusy(true);
     setError("");
@@ -132,8 +154,8 @@ export function CollectionEditor({
         name: name.trim(),
         description: description.trim() || null,
       };
-      let saved;
-      if (deleting) await deleteCollection({ id: item.id });
+      let saved: Collection | undefined;
+      if (deleting) await deleteCollection({ id: deleting.id });
       else if (item) saved = await updateCollection({ id: item.id, ...params });
       else saved = await createCollection(params);
       await client.invalidateQueries({ queryKey: ["collections"] });
@@ -141,11 +163,11 @@ export function CollectionEditor({
     } catch (err) {
       setBusy(false);
       if (deleting) throw err;
-      setError(err.message);
+      setError(errorMessage(err));
     }
   }
 
-  function submit(event) {
+  function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     save();
   }
@@ -190,7 +212,7 @@ export function CollectionEditor({
             label="Delete collection"
             note={`Delete “${item.name}”? All documents will stay in your library.`}
             disabled={busy}
-            onDelete={() => save(true)}
+            onDelete={() => save(item)}
           />
         )}
         <button type="button" onClick={close} disabled={busy}>
@@ -209,14 +231,19 @@ export function CollectionEditor({
   );
 }
 
-export function CollectionPicker({ doc, query }) {
+type CollectionPickerProps = {
+  doc: LoomDocument;
+  query: ReturnType<typeof useCollections>;
+};
+
+export function CollectionPicker({ doc, query }: CollectionPickerProps) {
   const client = useQueryClient();
-  const [mode, setMode] = useState(null);
+  const [mode, setMode] = useState<"create" | "choose" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const close = () => setMode(null);
 
-  async function toggle(id, remove = false) {
+  async function toggle(id: number, remove = false) {
     setBusy(true);
     setError("");
     try {
@@ -227,7 +254,7 @@ export function CollectionPicker({ doc, query }) {
         client.invalidateQueries({ queryKey: ["collections"] }),
       ]);
     } catch (err) {
-      setError(err.message);
+      setError(errorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -252,7 +279,7 @@ export function CollectionPicker({ doc, query }) {
           close={() => setMode("choose")}
           onSaved={(item) => {
             setMode("choose");
-            toggle(item.id);
+            if (item) toggle(item.id);
           }}
         />
       )}
@@ -268,7 +295,7 @@ export function CollectionPicker({ doc, query }) {
             </button>
           )}
           {query.isPending && <div role="status">Loading collections…</div>}
-          {query.data?.collections.length > 0 && (
+          {query.data && query.data.collections.length > 0 && (
             <div className="collection-choices">
               {query.data.collections.map((item) => {
                 const checked = doc.collection_ids.includes(item.id);

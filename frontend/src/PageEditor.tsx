@@ -1,4 +1,6 @@
-import React, {
+import {
+  type KeyboardEvent,
+  type RefObject,
   useEffectEvent,
   useLayoutEffect,
   useMemo,
@@ -14,43 +16,58 @@ import {
   Trash2,
   Undo2,
 } from "lucide-react";
-import ThumbnailImage from "./ThumbnailImage.jsx";
-import useDragOrder from "./useDragOrder.js";
+import type { GetThumbnailParams } from "../../api/generated/core.ts";
+import ThumbnailImage from "./ThumbnailImage";
+import { errorMessage } from "./errors";
+import useDragOrder from "./useDragOrder";
+
+type Edit = { order: number[]; from: number };
+type Editor = ReturnType<typeof usePageEditor>;
+type ToolbarProps = { editor: Editor; active: number; editHint: string };
+type PageTarget = Pick<GetThumbnailParams, "id" | "revision" | "original"> & {
+  go: (page: number) => void;
+};
 
 // Drafts only contain one-based page numbers from the stored revision.
 // Both the scan and the OCR preview use the same permutation.
-export function usePageEditor(count, editable, onSavePages, onEditingChange) {
+export function usePageEditor(
+  count: number,
+  editable: boolean,
+  onSavePages: (pages: number[]) => Promise<void>,
+  onEditingChange: (editing: boolean) => void
+) {
   const original = useMemo(
     () => Array.from({ length: count }, (_, i) => i + 1),
     [count]
   );
-  const [history, setHistory] = useState(null);
+  const [history, setHistory] = useState<Edit[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const focus = useRef(null);
+  const focus = useRef<number | null>(null);
   const order = history?.at(-1)?.order ?? original;
   const dirty =
     order.length !== count || order.some((page, i) => page !== i + 1);
   const enabled = editable && !saving;
 
-  const notify = useEffectEvent((value) => onEditingChange?.(value));
+  const notify = useEffectEvent(onEditingChange);
   useLayoutEffect(() => {
     if (!dirty) return;
     notify(true);
     return () => notify(false);
   }, [dirty]);
 
-  function change(from, to) {
+  function change(from: number, to: number | null) {
+    const page = order[from];
     if (
       !enabled ||
       from === to ||
       order.length < 2 ||
-      !order[from] ||
+      !page ||
       (to != null && !order[to])
     )
       return;
     const next = order.slice();
-    const [page] = next.splice(from, 1);
+    next.splice(from, 1);
     if (to != null) next.splice(to, 0, page);
     focus.current = Math.min(next.length, (to ?? from) + 1);
     setError("");
@@ -58,13 +75,14 @@ export function usePageEditor(count, editable, onSavePages, onEditingChange) {
   }
 
   function undo() {
-    if (!history?.length || saving) return;
-    focus.current = history.at(-1).from + 1;
+    const edit = history?.at(-1);
+    if (!history || !edit || saving) return;
+    focus.current = edit.from + 1;
     setError("");
     setHistory(history.slice(0, -1));
   }
 
-  function cancel(active) {
+  function cancel(active: number) {
     focus.current = order[active - 1] ?? 1;
     setError("");
     setHistory(null);
@@ -78,7 +96,7 @@ export function usePageEditor(count, editable, onSavePages, onEditingChange) {
       await onSavePages(order);
       setHistory(null);
     } catch (err) {
-      setError(err.message || "Couldn’t save the page changes.");
+      setError(errorMessage(err, "Couldn’t save the page changes."));
     } finally {
       setSaving(false);
     }
@@ -101,7 +119,7 @@ export function usePageEditor(count, editable, onSavePages, onEditingChange) {
   };
 }
 
-export function EditToolbar({ editor, active, editHint }) {
+export function EditToolbar({ editor, active, editHint }: ToolbarProps) {
   const { error, enabled, dirty, saving, canUndo, cancel, undo, save } = editor;
   const message = error || (!enabled && !saving && editHint);
   return (
@@ -149,6 +167,11 @@ function Thumbnail({
   active,
   go,
   draggable,
+}: PageTarget & {
+  source: number;
+  number: number;
+  active: boolean;
+  draggable: boolean;
 }) {
   const [failed, fail] = useState(false);
   return (
@@ -177,7 +200,15 @@ function Thumbnail({
   );
 }
 
-function PageActions({ editor, index, active }) {
+function PageActions({
+  editor,
+  index,
+  active,
+}: {
+  editor: Editor;
+  index: number;
+  active: boolean;
+}) {
   const { enabled, order, change } = editor;
   const number = index + 1;
   const tabIndex = active ? 0 : -1;
@@ -214,6 +245,12 @@ function PageActions({ editor, index, active }) {
   );
 }
 
+export function focusThumbnail(rail: HTMLDivElement | null, page: number) {
+  rail?.children[page - 1]
+    ?.querySelector<HTMLButtonElement>(".pdf-thumb")
+    ?.focus({ preventScroll: true });
+}
+
 export function PageRail({
   id,
   revision,
@@ -226,23 +263,29 @@ export function PageRail({
   active,
   go,
   jump,
-}) {
+}: PageTarget &
+  ToolbarProps & {
+    rail: RefObject<HTMLDivElement | null>;
+    railId: string;
+    open: boolean;
+    jump: (page: number) => void;
+  }) {
   const { order, editing, enabled, change, start } = editor;
   const drag = useDragOrder(transferType, change);
   const draggable = !!enabled && order.length > 1;
 
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!open || !rail.current) return;
     const list = rail.current;
     const item = list.children[active - 1];
-    if (!item) return;
+    if (!(item instanceof HTMLElement)) return;
     const end = item.offsetTop + item.offsetHeight;
     if (item.offsetTop < list.scrollTop) list.scrollTop = item.offsetTop;
     else if (end > list.scrollTop + list.clientHeight)
       list.scrollTop = end - list.clientHeight;
   }, [active, open, order, editing, rail]);
 
-  function navigate(event) {
+  function navigate(event: KeyboardEvent<HTMLDivElement>) {
     if (
       (event.metaKey || event.ctrlKey) &&
       event.key.toLowerCase() === "z" &&
@@ -254,8 +297,9 @@ export function PageRail({
     }
     // The reader can scroll while keyboard focus stays on a thumbnail.
     // Never act on another sheet just because it scrolled into view.
+    if (!(event.target instanceof Element)) return;
     const current = Number(
-      event.target.closest(".pdf-thumb-row")?.dataset.page
+      event.target.closest<HTMLElement>(".pdf-thumb-row")?.dataset.page
     );
     if (!current) return;
     if (
@@ -277,9 +321,7 @@ export function PageRail({
     event.preventDefault();
     const number = Math.min(order.length, Math.max(1, destination));
     if (event.altKey && enabled) return change(current - 1, number - 1);
-    rail.current.children[number - 1]
-      .querySelector(".pdf-thumb")
-      .focus({ preventScroll: true });
+    focusThumbnail(rail.current, number);
     jump(number);
   }
 
@@ -289,9 +331,7 @@ export function PageRail({
         <div className="pdf-edit-start">
           <button
             onClick={() => {
-              rail.current.children[active - 1]
-                ?.querySelector(".pdf-thumb")
-                .focus({ preventScroll: true });
+              focusThumbnail(rail.current, active);
               start();
             }}
             disabled={!enabled}
@@ -320,7 +360,7 @@ export function PageRail({
             {...drag.row(index, draggable ? index : null)}
           >
             <Thumbnail
-              key={!!original}
+              key={original ? "original" : "corrected"}
               {...{ id, revision, original, source, go, draggable }}
               number={index + 1}
               active={active === index + 1}

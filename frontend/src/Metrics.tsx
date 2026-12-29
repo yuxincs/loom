@@ -1,7 +1,13 @@
-import React, { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { RefreshCw, X } from "lucide-react";
-import { getMetrics, recordSearchLatency } from "../../api/generated/core.js";
+import {
+  getMetrics,
+  recordSearchLatency,
+  type DocumentPage,
+  type DocumentSearch,
+  type LatencyMetric,
+} from "../../api/generated/core.ts";
 
 const operations = {
   ocr: "OCR",
@@ -9,10 +15,10 @@ const operations = {
   embedding: "Embedding",
   rerank: "Reranking",
   search: "Search",
-};
-const percentiles = ["p25", "p50", "p75", "p90", "p99"];
+} satisfies Record<LatencyMetric["name"], string>;
+const percentiles = ["p25", "p50", "p75", "p90", "p99"] as const;
 
-function milliseconds(value) {
+function milliseconds(value: number | null) {
   if (value == null) return "—";
   if (value > 0 && value < 0.0001) return "<0.0001";
   return value.toLocaleString("en-US", {
@@ -22,8 +28,15 @@ function milliseconds(value) {
 }
 
 // One sample per submitted search. Only the elapsed duration leaves this hook.
-export function useSearchLatency(params, data, error, results) {
-  const pending = useRef(null);
+export function useSearchLatency(
+  params: DocumentSearch,
+  data: DocumentPage | undefined,
+  error: Error | null,
+  results: RefObject<HTMLElement | null>
+) {
+  const pending = useRef<{ term: string; start: number; key?: string } | null>(
+    null
+  );
   const key = JSON.stringify(params);
 
   useEffect(() => {
@@ -67,14 +80,14 @@ export function useSearchLatency(params, data, error, results) {
     return () => cancelAnimationFrame(frame);
   }, [params.q, key, data, error, results]);
 
-  return (term) => {
+  return (term: string) => {
     pending.current =
       term && term !== params.q ? { term, start: performance.now() } : null;
   };
 }
 
-export default function Metrics({ close }) {
-  const dialog = useRef(null);
+export default function Metrics({ close }: { close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
   const { data, error, refetch, isFetching } = useQuery({
     queryKey: ["metrics"],
     queryFn: ({ signal }) => getMetrics({}, { signal }),
@@ -82,7 +95,7 @@ export default function Metrics({ close }) {
     refetchInterval: 10_000,
   });
   useEffect(() => {
-    dialog.current.showModal();
+    dialog.current?.showModal();
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
@@ -97,7 +110,7 @@ export default function Metrics({ close }) {
       className="metrics-dialog"
       onClose={close}
       onClick={(e) => {
-        if (e.target === dialog.current) dialog.current.close();
+        if (e.target === e.currentTarget) e.currentTarget.close();
       }}
     >
       <div className="metrics-content">
@@ -114,12 +127,12 @@ export default function Metrics({ close }) {
           <button
             aria-label="Close metrics"
             title="Close"
-            onClick={() => dialog.current.close()}
+            onClick={() => dialog.current?.close()}
           >
             <X />
           </button>
         </header>
-        {data?.refresh?.total > 0 && (
+        {data?.refresh && data.refresh.total > 0 && (
           <div className="refresh-progress">
             <div>
               <span>OCR refresh</span>

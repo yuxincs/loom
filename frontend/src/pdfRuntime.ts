@@ -2,11 +2,14 @@ import {
   AnnotationType,
   GlobalWorkerOptions,
   PDFDataRangeTransport,
+  type PDFDocumentProxy,
+  type PDFPageProxy,
   TextLayer,
   getDocument,
 } from "pdfjs-dist/legacy/build/pdf.mjs";
 import worker from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
-import { pdfSource } from "./readerCache.js";
+import type { CSSProperties } from "react";
+import { pdfSource } from "./readerCache";
 
 GlobalWorkerOptions.workerSrc = worker;
 const resources = new URL(
@@ -16,7 +19,12 @@ const resources = new URL(
 
 const rangeChunkSize = 256 * 1024;
 
-export async function openPdf(id, revision, signal, fail) {
+export async function openPdf(
+  id: number,
+  revision: string | undefined,
+  signal: AbortSignal,
+  fail: (error: unknown) => void
+) {
   const read = pdfSource(id, revision, signal);
   const { bytes, length } = await read(0, rangeChunkSize);
   signal.throwIfAborted();
@@ -53,7 +61,13 @@ export async function openPdf(id, revision, signal, fail) {
 
 // All three layers share unrotated page coordinates. The outer surface
 // applies the PDF rotation and any Loom scan correction in one transform.
-export function paint(page, width, pixels, text, fail) {
+export function paint(
+  page: PDFPageProxy,
+  width: number,
+  pixels: HTMLElement,
+  text: HTMLElement,
+  fail: (failed: boolean) => void
+) {
   const base = page.getViewport({ scale: 1, rotation: 0 });
   const viewport = base.clone({ scale: width / base.width });
   // Bound the backing store on large sheets and high-density displays.
@@ -86,7 +100,7 @@ export function paint(page, width, pixels, text, fail) {
   container.className = "textLayer";
   container.style.setProperty(
     "--total-scale-factor",
-    viewport.scale * page.userUnit
+    String(viewport.scale * page.userUnit)
   );
   text.replaceChildren(container);
   const layer = new TextLayer({
@@ -103,19 +117,52 @@ export function paint(page, width, pixels, text, fail) {
   };
 }
 
-async function linkTarget(pdf, { url, dest }) {
-  if (url && /^(https?:\/\/|mailto:)/i.test(url)) return { href: url };
+// PDF.js leaves annotation data untyped. Resolve only display links and
+// check the first destination entry before treating it as a page reference.
+type Annotation = {
+  annotationType: number;
+  id: string;
+  rect?: [number, number, number, number];
+  url?: string;
+  dest?: unknown;
+};
+type LinkTarget = { href: string } | { source: number };
+export type PdfLink = LinkTarget & { id: string; style: CSSProperties };
+
+function isPageRef(ref: unknown): ref is NonNullable<PDFPageProxy["ref"]> {
+  return (
+    typeof ref === "object" &&
+    ref !== null &&
+    "num" in ref &&
+    typeof ref.num === "number" &&
+    "gen" in ref &&
+    typeof ref.gen === "number"
+  );
+}
+
+async function linkTarget(
+  pdf: PDFDocumentProxy,
+  { url, dest }: Annotation
+): Promise<LinkTarget | null> {
+  if (typeof url === "string" && /^(https?:\/\/|mailto:)/i.test(url))
+    return { href: url };
   if (typeof dest === "string") dest = await pdf.getDestination(dest);
-  if (!Array.isArray(dest) || dest[0] == null) return null;
-  const index = Number.isInteger(dest[0])
-    ? dest[0]
-    : await pdf.getPageIndex(dest[0]);
+  const ref: unknown = Array.isArray(dest) ? dest[0] : null;
+  let index: number;
+  if (typeof ref === "number" && Number.isInteger(ref)) index = ref;
+  else if (isPageRef(ref)) index = await pdf.getPageIndex(ref);
+  else return null;
   if (index >= 0 && index < pdf.numPages) return { source: index + 1 };
   return null;
 }
 
-export async function readLinks(pdf, page) {
-  const annotations = await page.getAnnotations({ intent: "display" });
+export async function readLinks(
+  pdf: PDFDocumentProxy,
+  page: PDFPageProxy
+): Promise<PdfLink[]> {
+  const annotations: Annotation[] = await page.getAnnotations({
+    intent: "display",
+  });
   const view = page.getViewport({ scale: 1, rotation: 0 });
   const links = annotations.filter(
     (a) => a.annotationType === AnnotationType.LINK
@@ -123,7 +170,8 @@ export async function readLinks(pdf, page) {
   const results = await Promise.all(
     links.map(async (a) => {
       const target = await linkTarget(pdf, a).catch(() => null);
-      if (!target || !a.rect) return null;
+      if (!target || a.rect?.length !== 4 || !a.rect.every(Number.isFinite))
+        return null;
       const [x1, y1] = view.convertToViewportPoint(a.rect[0], a.rect[1]);
       const [x2, y2] = view.convertToViewportPoint(a.rect[2], a.rect[3]);
       const style = {
@@ -135,5 +183,5 @@ export async function readLinks(pdf, page) {
       return { id: a.id, style, ...target };
     })
   );
-  return results.filter(Boolean);
+  return results.filter((link) => link !== null);
 }

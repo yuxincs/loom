@@ -1,8 +1,14 @@
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ChevronRight, Copy, LoaderCircle, X } from "lucide-react";
+import type {
+  DocumentDetail,
+  DuplicateMatch,
+} from "../../api/generated/core.ts";
+import { date } from "./DocumentDisplay";
+import { errorMessage } from "./errors";
 
-export function DuplicateCount({ count }) {
+export function DuplicateCount({ count }: { count?: number }) {
   if (!count) return null;
   const label =
     count === 1 ? "1 duplicate match" : count + " duplicate matches";
@@ -18,7 +24,17 @@ export function DuplicateCount({ count }) {
   );
 }
 
-export function DuplicateMatches({ matches = [], disabled, ...props }) {
+type MatchActions = {
+  load: (id: number) => DocumentDetail | Promise<DocumentDetail>;
+  onOpen: (doc: DocumentDetail) => void;
+  refresh: () => void;
+};
+
+export function DuplicateMatches({
+  matches = [],
+  disabled,
+  ...props
+}: MatchActions & { matches?: DuplicateMatch[]; disabled: boolean }) {
   const [show, setShow] = useState(false);
   return (
     <>
@@ -49,10 +65,16 @@ export function DuplicateMatches({ matches = [], disabled, ...props }) {
   );
 }
 
-function MatchDialog({ matches, close, load, onOpen, refresh, date }) {
-  const dialog = useRef(null);
-  const scroll = useRef(null);
-  const [loading, setLoading] = useState(null);
+function MatchDialog({
+  matches,
+  close,
+  load,
+  onOpen,
+  refresh,
+}: MatchActions & { matches: DuplicateMatch[]; close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
+  const [loading, setLoading] = useState<number | null>(null);
   const [error, setError] = useState("");
   const rows = useVirtualizer({
     count: matches.length,
@@ -63,11 +85,12 @@ function MatchDialog({ matches, close, load, onOpen, refresh, date }) {
 
   useEffect(() => {
     const modal = dialog.current;
+    if (!modal) return;
     modal.showModal();
     return () => modal.close();
   }, []);
 
-  async function choose(id) {
+  async function choose(id: number) {
     setLoading(id);
     setError("");
     try {
@@ -77,7 +100,7 @@ function MatchDialog({ matches, close, load, onOpen, refresh, date }) {
       if (dialog.current?.open) onOpen(doc);
     } catch (err) {
       if (!dialog.current?.open) return;
-      setError(err.message || "Couldn’t open this document.");
+      setError(errorMessage(err, "Couldn’t open this document."));
       setLoading(null);
       refresh();
     }
@@ -109,6 +132,7 @@ function MatchDialog({ matches, close, load, onOpen, refresh, date }) {
           <ul style={{ height: rows.getTotalSize() }}>
             {rows.getVirtualItems().map(({ index, start, size }) => {
               const item = matches[index];
+              if (!item) return null;
               return (
                 <li
                   key={item.id}

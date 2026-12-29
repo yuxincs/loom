@@ -1,8 +1,21 @@
-import React, { lazy, memo, Suspense } from "react";
+import { lazy, memo, Suspense } from "react";
+import type {
+  DocumentDetail,
+  DocumentImage,
+  SnippetRange,
+} from "../../api/generated/core.ts";
+import { textOffsets } from "./searchPassage";
 
-const OcrMarkdown = lazy(() => import("./OcrMarkdown.jsx"));
+const OcrMarkdown = lazy(() => import("./OcrMarkdown"));
 
-export function splitOcrPages(doc) {
+type OcrPage = {
+  page: number;
+  from?: number;
+  content?: string;
+  images?: DocumentImage[];
+};
+
+export function splitOcrPages(doc: DocumentDetail): OcrPage[] | null {
   const { content, page_ranges: ranges, images = [], pages } = doc;
   const count = pages ?? ranges?.length;
   if (
@@ -12,12 +25,14 @@ export function splitOcrPages(doc) {
   )
     return null;
 
-  const crops = new Map();
+  const crops = new Map<number, DocumentImage[]>();
   for (const image of images) {
-    if (!Number.isInteger(image.page) || image.page < 1 || image.page > count)
+    const { page } = image;
+    if (page == null || !Number.isInteger(page) || page < 1 || page > count)
       return null;
-    if (!crops.has(image.page)) crops.set(image.page, []);
-    crops.get(image.page).push(image);
+    const group = crops.get(page);
+    if (group) group.push(image);
+    else crops.set(page, [image]);
   }
 
   if (!ranges?.length) {
@@ -50,27 +65,17 @@ export function splitOcrPages(doc) {
     });
   }
 
-  // API offsets count Unicode scalar values. Walk the text once to obtain
-  // JavaScript string offsets without allocating an array of characters.
-  let offset = 0;
-  let index = 0;
-  function advance(target) {
-    while (offset < target && index < content.length) {
-      index += content.codePointAt(index) > 0xffff ? 2 : 1;
-      offset++;
-    }
-    return index;
-  }
-
-  const result = [];
+  const advance = textOffsets(content);
+  const result: OcrPage[] = [];
+  let previous = 0;
   for (const { page, start, end } of ranges) {
     // Fall back to the complete transcript if a boundary is inconsistent.
-    if (page !== result.length + 1 || start < offset || end < start)
-      return null;
-    const previous = index;
+    if (page !== result.length + 1) return null;
     const from = advance(start);
     const to = advance(end);
-    if (offset !== end || content.slice(previous, from).trim()) return null;
+    if (from == null || to == null || content.slice(previous, from).trim())
+      return null;
+    previous = to;
     result.push({
       page,
       from,
@@ -78,22 +83,38 @@ export function splitOcrPages(doc) {
       images: crops.get(page) ?? [],
     });
   }
-  return content.slice(index).trim() ? null : result;
+  return content.slice(previous).trim() ? null : result;
 }
 
-export default memo(function OcrPages({ data, pages, q, passage, error, refetch }) {
-  const numbered = pages?.length > 1;
-  const entries = pages ?? [data];
+type OcrPagesProps = {
+  data: DocumentDetail | undefined;
+  pages: OcrPage[] | null;
+  q: string;
+  passage: SnippetRange | null;
+  error: Error | null;
+  refetch: () => void;
+};
+
+export default memo(function OcrPages({
+  data,
+  pages,
+  q,
+  passage,
+  error,
+  refetch,
+}: OcrPagesProps) {
+  const numbered = (pages?.length ?? 0) > 1;
+  const entries: Partial<OcrPage>[] = pages ?? [data ?? {}];
   return entries.map((part, index) => (
     <article
       key={index}
       className="ocr-page"
-      data-page={part?.page}
+      data-page={part.page}
       aria-label={numbered ? `OCR page ${part.page}` : undefined}
     >
       {error && !data ? (
         <button onClick={() => refetch()}>Retry loading text</button>
-      ) : !part ? (
+      ) : !data ? (
         "Loading…"
       ) : part.content ? (
         <Suspense fallback="Loading text…">
@@ -122,8 +143,8 @@ export default memo(function OcrPages({ data, pages, q, passage, error, refetch 
           {data.status === "failed"
             ? "Text extraction failed. The original is still available."
             : numbered
-            ? "No text on this page."
-            : "No OCR text available."}
+              ? "No text on this page."
+              : "No OCR text available."}
         </span>
       )}
     </article>
