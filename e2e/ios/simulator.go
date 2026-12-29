@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/yuxincs/loom/e2e/fixtures"
 	"github.com/yuxincs/loom/e2e/internal/check"
+	"github.com/yuxincs/loom/e2e/runner"
 )
 
 const marker = "simulator.nonce"
@@ -80,8 +81,19 @@ func stageFiles(id, uploads string, files map[string]string) {
 	container := check.Must(filepath.EvalSymlinks(path))
 	storage := filepath.Join(container, "File Provider Storage")
 	parent := filepath.Dir(container)
-	check.That(strings.HasSuffix(parent, "/"+filepath.Join(id, "data/Containers/Shared/AppGroup")) &&
-		check.Must(os.Lstat(storage)).IsDir(), "temporary simulator Files storage unavailable")
+	check.That(strings.HasSuffix(parent, "/"+filepath.Join(id, "data/Containers/Shared/AppGroup")),
+		"expected the temporary simulator's Files container")
+	// On first launch Files may publish its app group before it creates
+	// the storage directory. Let the file provider initialize it.
+	runner.Until("temporary simulator Files storage", func() bool {
+		info, err := os.Lstat(storage)
+		if os.IsNotExist(err) {
+			return false
+		}
+		check.OK(err)
+		check.That(info.IsDir(), "expected a Files storage directory")
+		return true
+	})
 	for _, name := range slices.Sorted(maps.Keys(files)) {
 		source := filepath.Join(uploads, name)
 		check.That(filepath.Base(source) == name && regular(source), "invalid picker fixture")
