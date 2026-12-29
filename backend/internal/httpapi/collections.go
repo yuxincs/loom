@@ -27,33 +27,7 @@ func (s *server) saveCollection(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	var id *int64
-	status := http.StatusCreated
-	if r.Method == http.MethodPut {
-		value, err := pathID(r)
-		if err != nil {
-			return err
-		}
-		id = &value
-		status = http.StatusOK
-	}
-	item, err := s.lib.Collections.Save(id, def)
-	if err != nil {
-		return err
-	}
-	return writeJSON(w, status, item)
-}
-
-func (s *server) deleteCollection(w http.ResponseWriter, r *http.Request) error {
-	id, err := pathID(r)
-	if err != nil {
-		return err
-	}
-	if err := s.lib.Collections.Delete(id); err != nil {
-		return err
-	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return saveDefinition(w, r, s.lib.Collections.Save, def)
 }
 
 func (s *server) membership(w http.ResponseWriter, r *http.Request) error {

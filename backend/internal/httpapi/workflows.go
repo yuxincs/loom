@@ -23,43 +23,5 @@ func (s *server) saveWorkflow(w http.ResponseWriter, r *http.Request) error {
 		!fields.Read("action", &action) || len(action) != 2 || !action.Read("type", &d.Action.Type) || !action.Read("target", &d.Action.Target) {
 		return bad("Expected a workflow name, trigger, action and enabled flag")
 	}
-	var id *int64
-	status := http.StatusCreated
-	if r.Method == http.MethodPut {
-		value, err := pathID(r)
-		if err != nil {
-			return err
-		}
-		id = &value
-		status = http.StatusOK
-	}
-	item, err := s.lib.Workflows.Save(id, d)
-	if err != nil {
-		return err
-	}
-	return writeJSON(w, status, item)
-}
-
-func (s *server) deleteWorkflow(w http.ResponseWriter, r *http.Request) error {
-	id, err := pathID(r)
-	if err != nil {
-		return err
-	}
-	if err = s.lib.Workflows.Delete(id); err != nil {
-		return err
-	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
-}
-
-func (s *server) retryWorkflow(w http.ResponseWriter, r *http.Request) error {
-	id, err := pathID(r)
-	if err != nil {
-		return err
-	}
-	if err = s.lib.Workflows.Retry(id); err != nil {
-		return err
-	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return saveDefinition(w, r, s.lib.Workflows.Save, d)
 }

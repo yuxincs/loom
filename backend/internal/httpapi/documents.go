@@ -18,18 +18,6 @@ func (s *server) detail(w http.ResponseWriter, r *http.Request) error {
 	return s.writeDocument(w, id, http.StatusOK)
 }
 
-func (s *server) deleteDocument(w http.ResponseWriter, r *http.Request) error {
-	id, err := pathID(r)
-	if err != nil {
-		return err
-	}
-	if err = s.lib.Documents.Delete(id); err != nil {
-		return err
-	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
-}
-
 func (s *server) reprocess(w http.ResponseWriter, r *http.Request) error {
 	id, err := pathID(r)
 	if err != nil {

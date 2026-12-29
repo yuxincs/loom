@@ -100,6 +100,39 @@ func pathID(r *http.Request) (int64, error) {
 	return id, nil
 }
 
+func noContentByID(action func(int64) error) endpointHandler {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		id, err := pathID(r)
+		if err != nil {
+			return err
+		}
+		if err := action(id); err != nil {
+			return err
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return nil
+	}
+}
+
+// POST creates a resource. PUT replaces the definition at the requested ID.
+func saveDefinition[D, T any](w http.ResponseWriter, r *http.Request, save func(*int64, D) (T, error), def D) error {
+	var id *int64
+	status := http.StatusCreated
+	if r.Method == http.MethodPut {
+		value, err := pathID(r)
+		if err != nil {
+			return err
+		}
+		id = &value
+		status = http.StatusOK
+	}
+	item, err := save(id, def)
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, status, item)
+}
+
 // URL.Query drops malformed pairs. A malformed revision must never turn a
 // conditional access into an unconditional one.
 func documentQuery(r *http.Request, keys ...string) (url.Values, error) {
