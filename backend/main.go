@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"flag"
 	"fmt"
@@ -19,8 +20,11 @@ import (
 
 const usage = "Usage: loom [--dir DIR] [device create <name> | device list | device revoke <id> | refresh --start|--resume|--retry | import-images PLAN CROPS ORIGINALS]"
 
+//go:embed config.example.yaml
+var defaultConfig string
+
 func main() {
-	dir := flag.String("dir", ".", "Library directory containing config.yaml")
+	dir := flag.String("dir", ".", "Library directory (creates config.yaml if missing)")
 	flag.Usage = func() {
 		_, _ = fmt.Fprintln(flag.CommandLine.Output(), usage)
 		flag.PrintDefaults()
@@ -38,7 +42,14 @@ func main() {
 }
 
 func run(ctx context.Context, dir string, args []string) error {
-	cfg, err := config.Load(dir)
+	if len(args) == 0 {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			return err
+		}
+	} else if info, err := os.Stat(filepath.Join(dir, "loom.sqlite")); err != nil || !info.Mode().IsRegular() {
+		return errors.New("Run this command from an existing Loom library or specify one with --dir")
+	}
+	cfg, err := config.Load(dir, defaultConfig)
 	if err != nil {
 		return err
 	}
@@ -52,8 +63,6 @@ func run(ctx context.Context, dir string, args []string) error {
 				return errors.New("Expected a library directory")
 			}
 		}
-	} else if info, err := os.Stat(filepath.Join(cfg.Dir, "loom.sqlite")); err != nil || !info.Mode().IsRegular() {
-		return errors.New("Run this command from an existing Loom library or specify one with --dir")
 	}
 	lib, err := library.Open(ctx, cfg)
 	if err != nil {

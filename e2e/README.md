@@ -159,8 +159,8 @@ the launcher exits, even if the launcher was forcibly terminated.
 The [runner](runner/backend.go) writes a private `config.yaml` in each
 temporary library and runs the server and CLI commands from that directory.
 HTTP regressions also launch Loom from elsewhere with `--dir` and check
-configuration errors, relative paths and isolation from obsolete environment
-settings.
+automatic configuration creation, file permissions, preservation of custom
+settings, relative paths and isolation from obsolete environment settings.
 
 When the web client is selected, the build helper generates the
 [TypeScript client](../api/generated/core.ts), React app and public docs in

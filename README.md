@@ -27,20 +27,17 @@ for the full command list.
 ```sh
 make setup
 make build
-make models
 umask 077
-mkdir -p .loom
-cp -n backend/config.example.yaml .loom/config.yaml
+make models DIR=.loom
 backend/bin/loom --dir .loom
 ```
 
-Loom looks for `config.yaml` in the current working directory and stores the
-SQLite database and documents there. Use `--dir DIR` to select another library.
-Paths in the YAML file resolve relative to the library directory.
-
-The setup above preserves any existing configuration. Review
-[the example](backend/config.example.yaml) and edit your copy before
-starting Loom with a different provider. See the
+Loom uses the current working directory for the library unless you pass
+`--dir DIR`. On first startup it creates the library directory and writes
+the [default config.yaml](backend/config.example.yaml) if missing. Existing
+files stay untouched. The database, documents and relative paths in the YAML
+file all use the library directory. Edit `config.yaml` and restart Loom to
+change providers. See the
 [configuration reference](backend/README.md#library-configuration) for defaults.
 
 Run `make setup` after cloning or changing dependencies. The default target,
@@ -59,8 +56,10 @@ Use `make frontend` to rebuild both while the server is running, or start
 Use `make ios` for an unsigned iPhone and iPad build with Xcode. `make clean`
 removes build products while keeping dependencies, models and library data.
 
-`make models` installs the two scan models and [ONNX Runtime](backend/internal/ocr/runtime.lock)
-on the host. Only local scan processing needs this step. Builds and E2E tests
+`make models DIR=.loom` installs the two scan models and [ONNX Runtime](backend/internal/ocr/runtime.lock)
+in `.loom/models/`. To reuse weights already in the repository's `models/`
+directory, set `models_dir: ../models` in `.loom/config.yaml` instead.
+Only local scan processing needs these files. Builds and E2E tests
 run without weights or ONNX Runtime. SQLite with FTS5 comes with the Go module.
 
 `make api` reads [api/core.json](api/core.json) and generates the

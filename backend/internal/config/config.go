@@ -68,10 +68,10 @@ type Inference struct {
 
 var yamlLine = regexp.MustCompile(`\bline [0-9]+\b`)
 
-// Load resolves paths relative to the library, independent of the process's
-// working directory. Never pass raw YAML errors through to logs: the parser
-// can include an offending value, including an API key.
-func Load(dir string) (*Config, error) {
+// Load creates missing config.yaml from the embedded template and resolves
+// paths relative to the library. Never log raw YAML errors, which can include
+// an offending value such as an API key.
+func Load(dir, defaults string) (*Config, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, err
@@ -80,7 +80,14 @@ func Load(dir string) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("locate config.yaml: %w", err)
 	}
-	f, err := os.Open(filepath.Join(dir, "config.yaml"))
+	path := filepath.Join(dir, "config.yaml")
+	f, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		if err := createDefault(path, defaults); err != nil {
+			return nil, fmt.Errorf("create config.yaml: %w", err)
+		}
+		f, err = os.Open(path)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -114,6 +121,26 @@ func Load(dir string) (*Config, error) {
 	c.ONNXRuntime = resolve(dir, c.ONNXRuntime)
 	c.ImportDir = resolve(dir, c.ImportDir)
 	return c, nil
+}
+
+// Link a complete, owner-only file into place. If another process created
+// config.yaml first, Load reads that file without replacing it.
+func createDefault(path, defaults string) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".config.yaml-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(f.Name()) }()
+	if _, err = f.WriteString(defaults); err == nil {
+		err = f.Sync()
+	}
+	if err = errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	if err = os.Link(f.Name(), path); errors.Is(err, os.ErrExist) {
+		return nil
+	}
+	return err
 }
 
 func resolve(dir, path string) string {

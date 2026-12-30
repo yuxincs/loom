@@ -1,8 +1,8 @@
-# Copy to <library>/config.yaml. Relative paths start in the library directory.
-# This example uses the repository's .loom/ library and make models output.
+# Loom reads this file at startup. Relative paths start in the library directory.
 bind: 127.0.0.1:8020
-models_dir: ../models
-# onnx_runtime: ../models/lib/your-runtime-library
+# For a .loom/ library next to the models installed by make models, use ../models.
+models_dir: models
+# onnx_runtime: models/lib/your-runtime-library
 # import_dir: ../export
 
 # Enable all three settings to serve the authenticated device API.
@@ -13,7 +13,7 @@ models_dir: ../models
 
 inference:
   url: http://127.0.0.1:8080/v1
-  # api_key: ""  # Keep credentials in the private copy only.
+  # api_key: ""  # Keep this file private when adding credentials.
   # Each role may set its own url and api_key.
   ocr:
     model: minicpm-ocr

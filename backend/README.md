@@ -177,17 +177,21 @@ directory. To select a different library, put `--dir DIR` before `device`,
 `refresh` or `import-images`.
 Loom ignores environment variables for deployment settings.
 
-Start with [config.example.yaml](config.example.yaml) or write `{}` to use
-all defaults. The file must contain one YAML mapping. Unknown fields,
-duplicate keys and extra YAML documents fail startup. Keep it private
-because it may contain bearer tokens. Relative paths in the file resolve
-against `DIR`. Restart the server to pick up edits.
+The server creates missing library directories with mode `0700`. If
+`config.yaml` is missing, Loom writes the [embedded defaults](config.example.yaml)
+with mode `0600` and continues startup. Administrative commands also restore
+a missing configuration in an existing library. They require a database.
+
+Loom leaves existing files untouched. Use `{}` for built-in defaults. An
+empty file, unknown fields, duplicate keys or multiple YAML documents fail
+startup. Keep the file private because it may contain bearer tokens. Relative
+paths resolve against `DIR`. Restart the server to pick up edits.
 
 | Key | Purpose |
 | --- | --- |
 | `bind` | Loopback web and API listener, default `127.0.0.1:8020`. |
 | `https` | Optional [device listener](../README.md#device-access). Supply `bind`, `cert` and `key` together. |
-| `models_dir` | Local [scan models](#scan-processing), default `DIR/models`. The example uses `../models` for a library in `.loom/`. |
+| `models_dir` | Local [scan models](#scan-processing), default `DIR/models`. |
 | `onnx_runtime` | Optional path to a compatible shared library. |
 | `import_dir` | Optional [snapshot directory](../README.md#backend) to import on startup. |
 | `refresh` | Optional [bulk OCR settings](../README.md#refresh-existing-ocr). Both `resume` and `defer` default to false. A legacy loopback `port` enables resume. |
@@ -426,7 +430,7 @@ must continue using that server until migrated.
 1. Keep the legacy root and set `url` under one role at a time.
    An override always uses the standard protocol. Set both `model` and
    `url` under `inference.metadata` to supersede the title included by legacy OCR.
-2. Before switching OCR, run `make models` for
+2. Before switching OCR, run `make models DIR=/path/to/library` for
    [local scan processing](#scan-processing).
    Check model identity and vector width before changing embeddings.
 3. After all roles have moved, remove `inference.legacy_url`. If both shared
@@ -497,10 +501,11 @@ while the new vectors arrive.
 
 ## Scan processing
 
-`make models` verifies the SHA-256 pins in [models.lock](internal/ocr/models.lock) and
-[runtime.lock](internal/ocr/runtime.lock), then installs PP-LCNet and PP-DocLayoutV4 in
-`models/` and the CPU runtime in `models/lib/`. For a library in `.loom/`,
-set `models_dir: ../models` in `config.yaml`. To install elsewhere, run
+`make models DIR=/path/to/library` verifies the SHA-256 pins in [models.lock](internal/ocr/models.lock)
+and [runtime.lock](internal/ocr/runtime.lock), then installs PP-LCNet and
+PP-DocLayoutV4 in `DIR/models/` and the CPU runtime in `DIR/models/lib/`.
+`DIR` defaults to the current directory. If a `.loom/` library already uses
+weights in the parent directory, keep `models_dir: ../models`. To install elsewhere, run
 both commands below and set `models_dir` to the same location.
 
 ```sh

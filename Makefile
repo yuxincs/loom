@@ -44,9 +44,9 @@ run: ## Start the development server with DIR/config.yaml (DIR defaults to the c
 dev: ## Start Vite with the local API proxy
 	npm --prefix frontend run dev
 
-models: ## Install or verify scan models and ONNX Runtime
-	sh backend/fetch-models.sh
-	sh backend/fetch-runtime.sh
+models: ## Install or verify scan models and ONNX Runtime in DIR/models
+	sh backend/fetch-models.sh "$(DIR)/models"
+	sh backend/fetch-runtime.sh "$(DIR)/models"
 
 search-models: ## Install or verify the optional local search weights
 	sh backend/fetch-models.sh --search
