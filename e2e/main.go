@@ -109,8 +109,8 @@ func run() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
-	if os.Getenv("LOOM_E2E_BUILD") == "1" {
-		ownBuild(ctx)
+	if mode := os.Getenv("LOOM_E2E_BUILD"); mode != "" {
+		ownBuild(ctx, mode == "web")
 		return
 	}
 	if launcher := os.Getenv("LOOM_E2E_LAUNCHER"); launcher != "" {
@@ -122,7 +122,7 @@ func run() {
 		return
 	}
 	start := time.Now()
-	binary, release := buildBackend(ctx)
+	binary, release := buildBackend(ctx, slices.Contains(clients, "web"))
 	defer release()
 	selection := check.JSON(suite)
 	var columns []string

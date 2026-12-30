@@ -5,12 +5,12 @@ import (
 	"context"
 	"maps"
 	"net/http"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/yuxincs/loom"
 	"github.com/yuxincs/loom/backend/internal/document"
 	"github.com/yuxincs/loom/backend/internal/library"
 )
@@ -118,7 +118,7 @@ func (s *server) routes() *http.ServeMux {
 }
 
 // Both API versions share one handler and authentication policy. The TLS
-// device port has no fallback to development files or Swagger assets.
+// device port serves neither the web app nor the public documentation.
 func (s *server) handler(api http.Handler, local bool) http.Handler {
 	router := http.NewServeMux()
 	protected := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -181,9 +181,9 @@ func (s *server) handler(api http.Handler, local bool) http.Handler {
 	})
 }
 
-// The development listener serves built files without listing directories.
+// Only the loopback listener serves web assets. Never list directories.
 func serveAsset(w http.ResponseWriter, r *http.Request, dir, name string) {
-	file, err := os.OpenInRoot(dir, name)
+	file, err := loom.OpenAsset(dir, name)
 	if err != nil {
 		http.NotFound(w, r)
 		return

@@ -15,7 +15,7 @@ install_golangci_lint() {
 
 # Include platform-specific files even when the host build excludes them.
 format_loom_go() {
-    find backend e2e \
+    find assets_*.go backend e2e \
         \( -name node_modules -o -name target -o -name dist -o -name bin \) -prune -o \
         -type f -name '*.go' -exec gofmt "$@" {} +
 }

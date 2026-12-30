@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type * as Core from '../../../api/generated/core.js';
-import { origin, root } from '../harness.js';
+import { build, origin } from '../harness.js';
 import { expect, plan, test } from './fixtures.js';
 import { pdf } from './pdf.js';
 
@@ -16,7 +16,7 @@ type InvalidInputs = [
 ];
 
 test('The generated TypeScript client uploads, reads and deletes a document', async ({ library }) => {
-  const module = pathToFileURL(join(root, 'library', 'api', 'generated', 'core.js'));
+  const module = pathToFileURL(join(build, 'api', 'generated', 'core.js'));
   const client: typeof Core = await import(module.href);
   const options = { baseUrl: new URL(origin) };
   const title = 'Juniper Observatory receipt';

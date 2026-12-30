@@ -28,15 +28,23 @@ for the full command list.
 make setup
 make build
 make models
-make run
+backend/bin/loom
 ```
 
-Run `make setup` after cloning or changing dependencies. Plain `make` builds
-the same outputs as `make build`. Use `make backend` for the server alone,
-`make frontend` for the React app and public API assets, and `make ios`
-for an unsigned iPhone and iPad build with Xcode. `make release` builds
-the app and docs with a stripped `backend/bin/loom`. `make clean` removes
-build products while keeping dependencies, models and library data.
+Run `make setup` after cloning or changing dependencies. The default target,
+`make build`, [embeds](assets_embed.go) the React app, PDF.js resources and
+public API docs in `backend/bin/loom`. Use `make release` for a stripped
+binary. Both serve the web app from any working directory without Node.js
+or separate web files. Library data, PDF tools, scan models and ONNX Runtime
+stay separate.
+
+For fast Go iteration, `make backend` writes a development binary to the same
+path. Both the development binary and `make run` read `frontend/dist/` and
+`api/dist/` from disk.
+Use `make frontend` to rebuild both while the server is running, or start
+`make dev` in a second shell for Vite hot updates with the local API proxy.
+Use `make ios` for an unsigned iPhone and iPad build with Xcode. `make clean`
+removes build products while keeping dependencies, models and library data.
 
 `make models` installs the two scan models and [ONNX Runtime](backend/internal/ocr/runtime.lock)
 on the host. Only local scan processing needs this step. Builds and E2E tests
@@ -66,8 +74,6 @@ for (const doc of page.documents) console.log(doc.title);
 To supply your own AI service, implement the roles you need from
 [api/ai.json](api/ai.json) and [configure their endpoints](backend/README.md#provider-configuration).
 Loom validates that contract separately and keeps it out of public docs and clients.
-Use `make run` for the Go server. For live web updates, run `make dev` in
-a second shell to start Vite with the local backend proxy.
 
 ### Keeping private data out of Git
 
@@ -866,8 +872,9 @@ See [Writing Loom scenarios](e2e/README.md) for examples and the
 [adapter protocol](e2e/README.md#how-go-invokes-the-adapters).
 
 The default run includes additional checks for protocol and platform behavior.
-The web runner builds the frontend and docs in its temporary library. The
-optional `E2E_WEB_GREP='editing\.spec' make test-web` filter narrows the
+Runs that include the web client embed the frontend and public docs in the
+shared test binary and check every served asset against the isolated build.
+The optional `E2E_WEB_GREP='editing\.spec' make test-web` filter narrows the
 additional browser checks and always includes the shared workflows. The
 report shows a row per scenario with results and timings for each target.
 Missing results and client failures fail the run. Total time includes cleanup.

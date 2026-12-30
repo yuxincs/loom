@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "pretest": "tsc --noEmit && node build.mjs",
+    "pretest": "tsc --noEmit",
     "test": "playwright test",
     "typecheck": "tsc --noEmit"
   },

@@ -17,13 +17,14 @@ setup: ## Install Go modules, golangci-lint and locked npm dependencies
 	npm ci --prefix frontend
 	npm ci --prefix e2e/web
 
-build: backend frontend ## Build the server, clients, public docs and web app (default)
+build: frontend ## Build Loom with the web app and public docs embedded (default)
+	go build -mod=readonly -tags loomembed $(BUILD_FLAGS) -o backend/bin/loom ./backend
 
-backend: ## Build backend/bin/loom
+backend: ## Build just the Go server with disk-backed development assets
 	go build -mod=readonly $(BUILD_FLAGS) -o backend/bin/loom ./backend
 
 release: BUILD_FLAGS := -trimpath -ldflags="-s -w"
-release: build ## Build with a stripped server binary
+release: build ## Build a stripped Loom binary with embedded web assets
 
 api: ## Generate the TypeScript client, JavaScript module, Swift client and public docs
 	npm --prefix api run build
@@ -36,7 +37,7 @@ ios: api ## Build the unsigned iPhone and iPad app with Xcode
 		-destination 'generic/platform=iOS' -derivedDataPath ios/build/DerivedData \
 		CODE_SIGNING_ALLOWED=NO build
 
-run: ## Start the Go server using the current environment
+run: ## Start the development server using web assets on disk
 	umask 077 && go run ./backend
 
 dev: ## Start Vite with the local API proxy

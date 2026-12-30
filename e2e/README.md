@@ -156,10 +156,16 @@ on completion, failure or interruption. A [build helper](build.go) owns
 the shared backend executable. It removes its temporary directory when
 the launcher exits, even if the launcher was forcibly terminated.
 
-The web worker builds the [TypeScript client](../api/generated/core.ts) from
-the public contract in its temporary library. The [client checks](web/regressions/client.spec.ts)
-use that build to upload a PDF, replay the upload, browse, search, read a byte
-range and delete the document. The compiler also checks invalid request shapes.
+When the web client is selected, the build helper generates the
+[TypeScript client](../api/generated/core.ts), React app and public docs in
+its temporary directory. It compiles with `loomfixtures,loomembed`. The
+browser loads the app from a server running in a separate library without
+any web files. The [asset checks](web/regressions/docs.spec.ts) compare each
+response with its build output. The [client checks](web/regressions/client.spec.ts)
+use the generated client to upload a PDF, replay the upload, browse, search,
+read a byte range and delete the document. The compiler also checks invalid
+request shapes. Runs without the web client use the Go-only development
+build and need no frontend dependencies.
 
 The [HTTP workflow checks](http/regressions/workflows.go) deliver signed
 events to a loopback receiver and restart a disposable server during delivery.

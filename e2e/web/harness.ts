@@ -1,13 +1,15 @@
 import { existsSync, readdirSync } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 
-const { LOOM_TEST_ROOT: directory, LOOM_TEST_URL: url } = process.env;
+const { LOOM_TEST_ROOT: directory, LOOM_TEST_URL: url, LOOM_E2E_BINARY: binary } = process.env;
 if (!directory || !isAbsolute(directory) || !existsSync(join(directory, '.test-only')) ||
+    !binary || !isAbsolute(binary) || !existsSync(join(dirname(binary), '.test-only')) ||
     !url || !/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(url) || new URL(url).origin !== url) {
   throw new Error('Run web tests via the Loom e2e harness with an isolated loopback library');
 }
 
 export const root = directory;
+export const build = dirname(binary);
 export const origin = url;
 // Go stages only reviewed synthetic files. Discover them here so adding
 // a fixture does not require maintaining another list in the driver.

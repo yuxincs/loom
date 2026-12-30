@@ -16,6 +16,17 @@ func routeRequest(method, address string) *http.Request {
 	return check.Must(http.NewRequest(method, address, nil))
 }
 
+// Web runs bundle the public build alongside the shared fixture executable.
+// HTTP-only runs exercise the development server without requiring Node.
+func bundledWeb() bool {
+	_, err := os.Stat(filepath.Join(filepath.Dir(runner.Binary()), "frontend/dist/index.html"))
+	if os.IsNotExist(err) {
+		return false
+	}
+	check.OK(err)
+	return true
+}
+
 // Probe each route without mutating the library. The Allow header is checked
 // against the public schema, excluding the implicit HEAD that accompanies GET.
 func checkRoutes(app *runner.Backend, base, path string, item Object) {
@@ -65,7 +76,11 @@ func routes(app *runner.Backend) {
 	assets := filepath.Join(app.Root, "frontend/dist/assets")
 	check.OK(os.MkdirAll(assets, 0700))
 	check.OK(os.WriteFile(filepath.Join(assets, "app.js"), []byte("/* synthetic asset */"), 0600))
-	get("/assets/app.js", 200)
+	if bundledWeb() {
+		get("/assets/app.js", 404) // No fallback to unbundled files in the working directory.
+	} else {
+		get("/assets/app.js", 200)
+	}
 	get("/assets/", 404)
 	get("/assets", 404)
 	check.Expect(schema, check.Decode[Object](public), "public API schema")

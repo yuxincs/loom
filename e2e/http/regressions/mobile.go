@@ -193,12 +193,16 @@ func checkDeviceListeners(app, tls *runner.Backend, phone api.Device) {
 	for _, item := range []struct{ dir, path string }{{"frontend/dist", "/"}, {"api/dist", "/docs/"}} {
 		dir := filepath.Join(app.Root, item.dir)
 		check.OK(os.MkdirAll(dir, 0700))
-		check.OK(os.WriteFile(filepath.Join(dir, "index.html"), []byte("static fixture"), 0600))
+		want := []byte("static fixture")
+		check.OK(os.WriteFile(filepath.Join(dir, "index.html"), want, 0600))
+		if bundledWeb() {
+			want = check.Must(os.ReadFile(filepath.Join(filepath.Dir(runner.Binary()), item.dir, "index.html")))
+		}
 		static := func(client *runner.Backend) *http.Request {
 			url := strings.TrimSuffix(client.URL, runner.APIPrefix) + item.path
 			return check.Must(http.NewRequest("GET", url, nil))
 		}
-		check.Expect(string(app.Do(static(app), 200).Body), "static fixture", "local frontend asset")
+		check.Expect(string(app.Do(static(app), 200).Body), string(want), "local frontend asset")
 		tls.Do(bearer(static(tls), phone), 404)
 	}
 	denied(tls, tls.Request("PUT", settingsPath, Object{}))
