@@ -12,7 +12,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// Config is read once at startup. Dir comes only from the command line.
+// Config is read once at startup. Dir defaults to the working directory.
 type Config struct {
 	Dir         string    `yaml:"-"`
 	Bind        string    `yaml:"bind"`

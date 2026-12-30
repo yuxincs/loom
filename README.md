@@ -34,11 +34,13 @@ cp -n backend/config.example.yaml .loom/config.yaml
 backend/bin/loom --dir .loom
 ```
 
-Each library has one `config.yaml`. The `--dir` flag selects the directory
-containing that file, the SQLite database and the documents. The setup above
-preserves any existing configuration. Review [the example](backend/config.example.yaml)
-and edit your copy before starting Loom with a different provider. Paths in
-the YAML file resolve relative to the library directory. See the
+Loom looks for `config.yaml` in the current working directory and stores the
+SQLite database and documents there. Use `--dir DIR` to select another library.
+Paths in the YAML file resolve relative to the library directory.
+
+The setup above preserves any existing configuration. Review
+[the example](backend/config.example.yaml) and edit your copy before
+starting Loom with a different provider. See the
 [configuration reference](backend/README.md#library-configuration) for defaults.
 
 Run `make setup` after cloning or changing dependencies. The default target,
@@ -50,8 +52,8 @@ stay separate.
 
 For fast Go iteration, `make backend` writes a development binary to the same
 path. Both the development binary and `make run` read `frontend/dist/` and
-`api/dist/` from disk. `make run` selects `.loom` by default. Use
-`make run DIR=/path/to/library` to select another library.
+`api/dist/` from disk. `make run` uses the current directory by default.
+Run `make run DIR=.loom` for the library created above.
 Use `make frontend` to rebuild both while the server is running, or start
 `make dev` in a second shell for Vite hot updates with the local API proxy.
 Use `make ios` for an unsigned iPhone and iPad build with Xcode. `make clean`

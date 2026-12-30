@@ -30,7 +30,8 @@ checks and `make test-web` for browser checks.
 
 ## Go backend
 
-Load deployment settings only from `DIR/config.yaml` selected by `loom --dir DIR`.
+Load deployment settings only from `config.yaml` in the current working
+directory or the library directory selected by `--dir DIR`.
 Keep `backend/config.example.yaml` and the configuration reference in sync.
 Use one config file per disposable library in the E2E suite.
 

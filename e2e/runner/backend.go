@@ -53,7 +53,7 @@ func checkRoot(root string) {
 
 func Isolated(root string, args ...string) *exec.Cmd {
 	checkRoot(root)
-	cmd := exec.Command(Binary(), append([]string{"--dir", root}, args...)...)
+	cmd := exec.Command(Binary(), args...)
 	cmd.Dir = root
 	cmd.Env = CleanEnv()
 	return cmd
@@ -102,7 +102,8 @@ func StartWithTLS(root, inference string) (*Backend, string) {
 func (b *Backend) Restart() {
 	b.Stop()
 	root := b.Root
-	cmd := Isolated(root)
+	workdir := root
+	var args []string
 	config := maps.Clone(b.settings)
 	https, _ := config["https"].(Object)
 	bind := Address()
@@ -114,10 +115,11 @@ func (b *Backend) Restart() {
 	if info, err := os.Stat(path); err == nil && info.IsDir() {
 		// Relative paths in YAML must resolve against --dir, even from elsewhere.
 		config["import_dir"] = "synthetic-import"
-		cmd.Dir = filepath.Dir(root)
+		workdir, args = filepath.Dir(root), []string{"--dir", root}
 	}
 	WriteConfig(root, config)
 
+	cmd := Isolated(workdir, args...)
 	log := check.Must(os.OpenFile(filepath.Join(root, "backend.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600))
 	defer log.Close()
 	cmd.Stderr = log

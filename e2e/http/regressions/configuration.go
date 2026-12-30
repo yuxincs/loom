@@ -2,7 +2,6 @@ package regressions
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -14,12 +13,10 @@ import (
 func configuration(lib *runner.Library) {
 	root := filepath.Join(lib.Root, "config-errors")
 	check.OK(os.MkdirAll(root, 0700))
-	// A legacy environment must neither select a library nor override --dir.
-	cmd := exec.Command(runner.Binary())
-	cmd.Dir = root
-	cmd.Env = append(runner.CleanEnv(), "LOOM_DATA="+root)
-	check.That(strings.Contains(rejectedStartup(cmd), "--dir"), "missing --dir diagnostic")
-	check.That(strings.Contains(rejectedStartup(runner.Isolated(root)), "config.yaml"), "missing config.yaml diagnostic")
+	// Without --dir, only the working directory's config.yaml is used.
+	cmd := runner.Isolated(root)
+	cmd.Env = append(cmd.Env, "LOOM_DATA="+lib.Backend.Root)
+	check.That(strings.Contains(rejectedStartup(cmd), "config.yaml"), "missing working directory config.yaml diagnostic")
 
 	for _, test := range []struct{ name, yaml string }{
 		{"empty file", ""},
@@ -45,11 +42,10 @@ func configuration(lib *runner.Library) {
 
 	// Run a real command from the directory containing the invalid YAML.
 	// Only the explicit library's file should be consulted.
-	cmd = runner.Isolated(lib.Backend.Root, "device", "list")
-	cmd.Dir = root
+	cmd = runner.Isolated(root, "--dir", lib.Backend.Root, "device", "list")
 	cmd.Env = append(cmd.Env, "LOOM_DATA="+root, "LOOM_INFERENCE_URL=invalid", "LOOM_OCR_CONCURRENCY=0")
 	out := check.Must(cmd.Output())
-	check.Expect(string(out), string(api.DeviceCommand(lib.Backend.Root, "list")), "device list from explicit library")
+	check.Expect(string(out), string(api.DeviceCommand(lib.Backend.Root, "list")), "explicit and working directory device lists")
 	_, err := os.Stat(filepath.Join(root, "loom.sqlite"))
 	check.That(os.IsNotExist(err), "unexpected database in misconfigured directory")
 

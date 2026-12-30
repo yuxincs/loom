@@ -86,6 +86,6 @@ func (s *Store) Command(output io.Writer, args []string) error {
 		}
 		return db.RequireChange(s.write, errors.New("Unknown device"), "DELETE FROM device_tokens WHERE id=?", id)
 	default:
-		return errors.New("Usage: loom --dir DIR device create <name> | device list | device revoke <id>")
+		return errors.New("Usage: loom [--dir DIR] device create <name> | device list | device revoke <id>")
 	}
 }

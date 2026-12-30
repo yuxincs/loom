@@ -170,9 +170,11 @@ removes the queued payload. A crash before that commit can repeat the request.
 
 ## Library configuration
 
-Run `backend/bin/loom --dir DIR` with the directory that holds the library.
-The server and each administrative command read `DIR/config.yaml` once at
-startup. Pass `--dir DIR` before `device`, `refresh` or `import-images`.
+Run `loom` from the library directory or use `loom --dir DIR` from elsewhere.
+The server and all administrative commands read `config.yaml` once at startup
+from the selected directory. For example, `loom device list` uses the current
+directory. To select a different library, put `--dir DIR` before `device`,
+`refresh` or `import-images`.
 Loom ignores environment variables for deployment settings.
 
 Start with [config.example.yaml](config.example.yaml) or write `{}` to use

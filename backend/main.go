@@ -17,10 +17,10 @@ import (
 	"github.com/yuxincs/loom/backend/internal/library"
 )
 
-const usage = "Usage: loom --dir DIR [device create <name> | device list | device revoke <id> | refresh --start|--resume|--retry | import-images PLAN CROPS ORIGINALS]"
+const usage = "Usage: loom [--dir DIR] [device create <name> | device list | device revoke <id> | refresh --start|--resume|--retry | import-images PLAN CROPS ORIGINALS]"
 
 func main() {
-	dir := flag.String("dir", "", "Library directory containing config.yaml")
+	dir := flag.String("dir", ".", "Library directory containing config.yaml")
 	flag.Usage = func() {
 		_, _ = fmt.Fprintln(flag.CommandLine.Output(), usage)
 		flag.PrintDefaults()
@@ -53,7 +53,7 @@ func run(ctx context.Context, dir string, args []string) error {
 			}
 		}
 	} else if info, err := os.Stat(filepath.Join(cfg.Dir, "loom.sqlite")); err != nil || !info.Mode().IsRegular() {
-		return errors.New("Specify an existing Loom library with --dir")
+		return errors.New("Run this command from an existing Loom library or specify one with --dir")
 	}
 	lib, err := library.Open(ctx, cfg)
 	if err != nil {
