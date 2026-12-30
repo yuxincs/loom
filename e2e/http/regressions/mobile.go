@@ -170,22 +170,21 @@ func firstDeviceUpload(app, tls *runner.Backend, phone api.Device, scan fixtures
 
 // Incomplete TLS settings must fail before binding a listener.
 func checkDeviceConfiguration(root, inference string) {
-	cert := filepath.Join(root, "cert.pem")
-	for _, setting := range []string{"LOOM_HTTPS_BIND", "LOOM_TLS_CERT", "LOOM_TLS_KEY", "invalid-pem"} {
-		cmd := runner.Isolated(runner.Binary(), root)
-		cmd.Env = append(cmd.Env, "LOOM_BIND="+runner.Address(), "LOOM_INFERENCE_URL="+inference)
-		expected := "LOOM_HTTPS_BIND, LOOM_TLS_CERT and LOOM_TLS_KEY"
-		switch setting {
-		case "invalid-pem":
-			cmd.Env = append(cmd.Env, "LOOM_HTTPS_BIND="+runner.Address(), "LOOM_TLS_CERT="+cert, "LOOM_TLS_KEY="+cert)
-			expected = "TLS certificate chain"
-		case "LOOM_HTTPS_BIND":
-			cmd.Env = append(cmd.Env, setting+"="+runner.Address())
-		default:
-			cmd.Env = append(cmd.Env, setting+"="+cert)
-		}
-		stderr := rejectedStartup(cmd)
-		check.That(strings.Contains(stderr, expected), "backend failed to reject %s: %s", setting, stderr)
+	const incomplete = "https.bind, https.cert and https.key"
+	for _, test := range []struct {
+		https Object
+		want  string
+	}{
+		{Object{"bind": runner.Address()}, incomplete},
+		{Object{"cert": "cert.pem"}, incomplete},
+		{Object{"key": "key.pem"}, incomplete},
+		{Object{"bind": runner.Address(), "cert": "cert.pem", "key": "cert.pem"}, "TLS certificate chain"},
+	} {
+		runner.WriteConfig(root, Object{
+			"bind": runner.Address(), "inference": Object{"url": inference}, "https": test.https,
+		})
+		stderr := rejectedStartup(runner.Isolated(root))
+		check.That(strings.Contains(stderr, test.want), "backend failed to reject %v: %s", test.https, stderr)
 	}
 }
 

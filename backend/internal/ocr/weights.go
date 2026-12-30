@@ -47,15 +47,15 @@ func modelPath(root, name string) (string, error) {
 	return "", fmt.Errorf("unknown model %s", name)
 }
 
-func runtimePath(root string) (string, error) {
+func runtimePath(root, path string) (string, error) {
 	// Explicit overrides support custom builds on other platforms.
-	if path := os.Getenv("LOOM_ONNXRUNTIME"); path != "" {
-		return filepath.Abs(path)
+	if path != "" {
+		return path, nil
 	}
 	for line := range strings.Lines(runtimeManifest) {
 		if fields := strings.Fields(line); len(fields) == 5 && fields[0] == runtime.GOOS+"/"+runtime.GOARCH {
 			return verifiedFile(filepath.Join(root, "lib", fields[1]), fields[2])
 		}
 	}
-	return "", fmt.Errorf("set LOOM_ONNXRUNTIME for %s/%s", runtime.GOOS, runtime.GOARCH)
+	return "", fmt.Errorf("set onnx_runtime in config.yaml for %s/%s", runtime.GOOS, runtime.GOARCH)
 }

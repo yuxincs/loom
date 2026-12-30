@@ -5,13 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/yuxincs/loom/backend/internal/config"
 	"github.com/yuxincs/loom/backend/internal/vector"
 )
 
@@ -58,14 +58,6 @@ func valueOr[T any](value *T, fallback T) T {
 		return *value
 	}
 	return fallback
-}
-
-func optionalEnv(name string) *string {
-	value, ok := os.LookupEnv(name)
-	if !ok {
-		return nil
-	}
-	return &value
 }
 
 func checkName(name string, optional bool) error {
@@ -149,15 +141,12 @@ func providerKey(value string) (string, error) {
 
 // Load reads the deployment endpoints, credentials and default models.
 // Each role-specific URL starts with an independent credential scope.
-func Load() (*Client, error) {
-	common, haveCommon := os.LookupEnv("LOOM_INFERENCE_URL")
-	legacyURL, haveLegacy := os.LookupEnv("LOOM_AI_URL")
-	legacy := !haveCommon && haveLegacy
-	name := "LOOM_INFERENCE_URL"
+func Load(cfg config.Inference) (*Client, error) {
+	legacy := cfg.URL == nil && cfg.LegacyURL != nil
+	common := valueOr(cfg.URL, "http://127.0.0.1:8080/v1")
+	name := "inference.url"
 	if legacy {
-		common, name = legacyURL, "LOOM_AI_URL"
-	} else if !haveCommon {
-		common = "http://127.0.0.1:8080/v1"
+		common, name = *cfg.LegacyURL, "inference.legacy_url"
 	}
 	base, err := providerURL(common, name)
 	if err != nil {
@@ -166,60 +155,59 @@ func Load() (*Client, error) {
 	if legacy {
 		base += "v1/"
 	}
-	shared, err := providerKey(os.Getenv("LOOM_INFERENCE_API_KEY"))
+	shared, err := providerKey(cfg.APIKey)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("inference.api_key: %w", err)
 	}
 	c := &Client{smallBatches: &atomic.Bool{}, fixtureBase: base}
+	providers := map[string]config.Provider{
+		"ocr": cfg.OCR.Provider, "metadata": cfg.Metadata,
+		"embedding": cfg.Embedding.Provider, "rerank": cfg.Rerank.Provider,
+	}
 	for _, role := range c.roles(Overrides{}) {
-		key := "LOOM_" + strings.ToUpper(role.name) + "_"
+		p := providers[role.name]
+		key := "inference." + role.name + "."
 		e := role.endpoint
 		e.base, e.legacy, e.token = base, legacy, shared
-		if override, ok := os.LookupEnv(key + "URL"); ok {
-			e.base, err = providerURL(override, key+"URL")
+		if p.URL != nil {
+			e.base, err = providerURL(*p.URL, key+"url")
 			if err != nil {
 				return nil, err
 			}
 			e.legacy, e.token = false, ""
 		}
-		if token, ok := os.LookupEnv(key + "API_KEY"); ok {
-			e.token, err = providerKey(token)
+		if p.APIKey != nil {
+			e.token, err = providerKey(*p.APIKey)
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf("%sapi_key: %w", key, err)
 			}
 		}
-		e.model = valueOr(optionalEnv(key+"MODEL"), role.fallback)
+		e.model = valueOr(p.Model, role.fallback)
 		if err = checkName(e.model, role.optional); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%smodel: %w", key, err)
 		}
 	}
 	spec := embeddingSelection{
-		Model:    c.embedding.model,
-		Identity: optionalEnv("LOOM_EMBEDDING_ID"),
-		Query:    optionalEnv("LOOM_EMBEDDING_QUERY_PREFIX"),
-		Passage:  optionalEnv("LOOM_EMBEDDING_PASSAGE_PREFIX"),
-	}
-	if value, ok := os.LookupEnv("LOOM_EMBEDDING_DIMENSIONS"); ok {
-		n, err := strconv.Atoi(value)
-		if err != nil {
-			return nil, errors.New("Invalid LOOM_EMBEDDING_DIMENSIONS")
-		}
-		spec.Dimensions = &n
+		Model:      c.embedding.model,
+		Identity:   cfg.Embedding.ID,
+		Query:      cfg.Embedding.QueryPrefix,
+		Passage:    cfg.Embedding.PassagePrefix,
+		Dimensions: cfg.Embedding.Dimensions,
 	}
 	c.space, err = spec.resolve(nil)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("inference.embedding: %w", err)
 	}
-	c.concurrency, err = strconv.Atoi(valueOr(optionalEnv("LOOM_OCR_CONCURRENCY"), "1"))
-	if err != nil || c.concurrency < 1 || c.concurrency > 64 {
-		return nil, errors.New("Invalid LOOM_OCR_CONCURRENCY")
+	c.concurrency = cfg.OCR.Concurrency
+	if c.concurrency < 1 || c.concurrency > 64 {
+		return nil, errors.New("inference.ocr.concurrency must be between 1 and 64")
 	}
 	c.logits = c.rerank.legacy
-	if score, ok := os.LookupEnv("LOOM_RERANK_SCORE"); ok {
-		if score != "probability" && score != "logit" {
-			return nil, errors.New("LOOM_RERANK_SCORE must be probability or logit")
+	if score := cfg.Rerank.Score; score != nil {
+		if *score != "probability" && *score != "logit" {
+			return nil, errors.New("inference.rerank.score must be probability or logit")
 		}
-		c.logits = score == "logit"
+		c.logits = *score == "logit"
 	}
 	return c, nil
 }

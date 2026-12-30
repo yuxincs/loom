@@ -189,7 +189,7 @@ func promoteBulk(lib *runner.Library) {
 	lib.Fixtures(records)
 	db := app.DB()
 	defer db.Close()
-	worker := startRefresh(app.Root, lib.Runtime.URL, "--start")
+	worker := startRefresh(app.Root, "--start")
 	defer worker.stop()
 	writer, last := lib.Runtime.NextOCR()
 	check.That(writer != app.PID() && writer == worker.cmd.Process.Pid, "unexpected refresh writer")

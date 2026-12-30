@@ -11,8 +11,8 @@ team in Signing & Capabilities and use a bundle identifier you control.
 1. Enable [Core’s HTTPS listener](../README.md#device-access) with a
    certificate trusted by the device and valid for the server hostname.
 2. On the Core host, create one token per device in the correct library.
-   For example, run `backend/bin/loom device create "My iPad"`
-   with the same `LOOM_DATA` as the server.
+   For example, run `backend/bin/loom --dir .loom device create "My iPad"`
+   with the same `--dir` as the server.
 3. Enter the server origin, such as `https://loom.example.com:8443`, and the
    `token` value printed by the command. The app adds `/api/v1` automatically.
    Tap **Connect**. Allow local network access when using a LAN address.
@@ -33,8 +33,8 @@ After confirmation, Loom cancels the active upload and waits for local writes
 to finish. It removes pending files before deleting the Keychain login. If file
 cleanup fails, the login stays in place so you can retry. Documents already
 received by Core stay in the library. To invalidate the token on the server,
-use `loom device list` and `loom device revoke <id>`. Revoke a lost device
-immediately.
+use `loom --dir .loom device list` and `loom --dir .loom device revoke <id>`.
+Revoke a lost device immediately.
 
 ## Use the library
 

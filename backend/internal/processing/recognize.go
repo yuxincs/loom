@@ -18,12 +18,12 @@ type Result struct {
 
 // Recognizer shares the native sessions across uploads and reprocessing.
 type Recognizer struct {
-	engine ocr.Engine
+	engine *ocr.Engine
 	images *images.Store
 }
 
-func NewRecognizer(store *images.Store) *Recognizer {
-	return &Recognizer{images: store}
+func NewRecognizer(store *images.Store, engine *ocr.Engine) *Recognizer {
+	return &Recognizer{images: store, engine: engine}
 }
 
 func (r *Recognizer) Close() { r.engine.Close() }

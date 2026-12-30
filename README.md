@@ -28,8 +28,18 @@ for the full command list.
 make setup
 make build
 make models
-backend/bin/loom
+umask 077
+mkdir -p .loom
+cp -n backend/config.example.yaml .loom/config.yaml
+backend/bin/loom --dir .loom
 ```
+
+Each library has one `config.yaml`. The `--dir` flag selects the directory
+containing that file, the SQLite database and the documents. The setup above
+preserves any existing configuration. Review [the example](backend/config.example.yaml)
+and edit your copy before starting Loom with a different provider. Paths in
+the YAML file resolve relative to the library directory. See the
+[configuration reference](backend/README.md#library-configuration) for defaults.
 
 Run `make setup` after cloning or changing dependencies. The default target,
 `make build`, [embeds](assets_embed.go) the React app, PDF.js resources and
@@ -40,7 +50,8 @@ stay separate.
 
 For fast Go iteration, `make backend` writes a development binary to the same
 path. Both the development binary and `make run` read `frontend/dist/` and
-`api/dist/` from disk.
+`api/dist/` from disk. `make run` selects `.loom` by default. Use
+`make run DIR=/path/to/library` to select another library.
 Use `make frontend` to rebuild both while the server is running, or start
 `make dev` in a second shell for Vite hot updates with the local API proxy.
 Use `make ios` for an unsigned iPhone and iPad build with Xcode. `make clean`
@@ -81,7 +92,9 @@ Keep real libraries and evaluation inputs in the ignored `.loom/` and
 `.eval/` directories or outside the checkout. Treat filenames, titles, OCR,
 images, queries, embeddings and raw model responses as private. Keep all
 benchmarks and their results under `.eval/`, including aggregate reports.
-Only synthetic test fixtures belong in Git.
+Only synthetic test fixtures belong in Git. The library's `config.yaml`
+can contain credentials. Keep it private and restrict its permissions to
+the server account (`chmod 600 .loom/config.yaml`).
 
 Enable the local check once per clone from the repository root. If you use
 other Git hooks, call `node script/check-privacy.mjs --cached` from your
@@ -106,7 +119,8 @@ The server also accepts `/api/…` aliases with the same request format.
 Update Core and clients together for [JSON search](#search). The
 [public documentation](http://127.0.0.1:8020/docs/) lists the versioned operations.
 
-Configure an [external model provider](backend/README.md#provider-configuration).
+Configure an [external model provider](backend/README.md#provider-configuration)
+under `inference` in the library's `config.yaml`.
 The Go backend calls the provider directly. The default base URL is
 `http://127.0.0.1:8080/v1`. Providers that implement the earlier document
 protocol can use the [migration settings](backend/README.md#migrating-an-existing-installation).
@@ -115,24 +129,27 @@ Use [model settings](backend/README.md#model-settings) to change the OCR,
 title, embedding and reranking models for a library. `GET /api/v1/settings/models`
 shows the active choices and saved overrides. `PUT /api/v1/settings/models`
 replaces those overrides in SQLite and takes effect without restarting Loom.
+Saved model overrides take precedence over the YAML defaults. Restart
+the server after editing the file.
 
 ```sh
 umask 077
-backend/bin/loom
+backend/bin/loom --dir .loom
 ```
 
-For initial import into a fresh data directory, prefix the command with
-`LOOM_IMPORT=.eval`. The snapshot needs documents.json, metadata.json,
-raw_documents/index.json and all originals. Core copies the files into its
-own archive. The first startup after an upgrade also archives available
-external originals. Allow space for a copy of the import. Once imported,
-start without `LOOM_IMPORT`. A repeat import skips paths already handled,
-including documents deleted from Loom. Set `LOOM_DATA` to change the default
-`.loom` directory and `LOOM_BIND` to change the loopback listener.
+To import a snapshot from `.eval/` next to `.loom/`, add
+`import_dir: ../.eval` at the top level of `.loom/config.yaml` before
+starting Core. The snapshot needs `documents.json`, `metadata.json`,
+`raw_documents/index.json` and all originals. Core copies the files into
+its own archive. The first startup after an upgrade also archives available
+external originals. Allow space for a copy of the import. Remove `import_dir`
+after the first successful import. A repeat import skips paths already
+handled, including documents deleted from Loom.
 
-Uploads are stored under .loom/originals with UUID names. SQLite stores
-paths, metadata, extracted text and job state in .loom/loom.sqlite. Core
-processes pending uploads on startup and prioritizes them over backfill.
+With `--dir .loom`, Core stores uploads under `.loom/originals/` with UUID
+names. SQLite stores paths, metadata, extracted text and job state in
+`.loom/loom.sqlite`. Core processes pending uploads on startup and
+prioritizes them over backfill.
 Manual titles take precedence. Failed OCR leaves the original downloadable.
 
 ### Local search models
@@ -148,14 +165,16 @@ sh backend/run-embedding.sh
 sh backend/run-reranker.sh
 ```
 
-Start Loom with the two search endpoints. Keep any existing OCR configuration.
+Add the two search endpoints under the existing `inference` key in
+`.loom/config.yaml`. Keep the other roles in that section and restart Loom.
 
-```sh
-umask 077
-LOOM_EMBEDDING_URL=http://127.0.0.1:8081/v1 \
-LOOM_RERANK_URL=http://127.0.0.1:8082/v1 \
-LOOM_RERANK_SCORE=logit \
-backend/bin/loom
+```yaml
+inference:
+  embedding:
+    url: http://127.0.0.1:8081/v1
+  rerank:
+    url: http://127.0.0.1:8082/v1
+    score: logit
 ```
 
 ### Database upgrades
@@ -163,10 +182,11 @@ backend/bin/loom
 To switch an existing library from the Rust server to Go, build the new
 binary and [install the scan runtime](backend/README.md#scan-processing)
 first. Stop the old server and any refresh commands, then back up the
-entire library. Start `backend/bin/loom` with the same `LOOM_DATA` path,
-provider configuration and model IDs. Leave `LOOM_IMPORT` unset. The
-Go server reads the existing database, resumes pending work and reuses
-compatible vectors. Switching binaries alone does not trigger OCR.
+entire library. Write the same provider configuration and model IDs into
+`config.yaml` in the existing library directory. Omit `import_dir` and
+start `backend/bin/loom --dir /path/to/library`. The Go server reads the
+existing database, resumes pending work and reuses compatible vectors.
+Switching binaries alone does not trigger OCR.
 
 At startup, [Core](backend/main.go) runs the
 [document and chunk migration](backend/internal/library/migrate.go) before starting
@@ -278,35 +298,35 @@ The [iOS client](ios/README.md) connects directly to Core. Open
 [ios/Loom.xcodeproj](ios/Loom.xcodeproj) and choose the Loom scheme.
 
 The default browser and API at `http://127.0.0.1:8020` trust local callers.
-`LOOM_BIND` accepts only loopback addresses. Keep this listener private and
-never proxy it to devices. For a phone or tablet, enable the separate HTTPS
-listener. Only the Core API and its compatibility aliases are available there.
+The top-level `bind` setting accepts only loopback addresses. Keep this
+listener private and never proxy it to devices. For a phone or tablet,
+enable the separate HTTPS listener. Only the Core API and its
+compatibility aliases are available there.
 
 Use an IP address on the intended interface and a PEM certificate chain for
 the hostname the device will connect to. Keep the matching private key
-outside the served directories and restrict file permissions. For example,
-start Core with the following settings, replacing the example IP and paths.
+outside the served directories and restrict file permissions. Add an
+`https` section to `config.yaml`, replacing the example IP and paths.
 
-```sh
-umask 077
-LOOM_HTTPS_BIND=192.0.2.10:8443 \
-LOOM_TLS_CERT=/path/to/fullchain.pem \
-LOOM_TLS_KEY=/path/to/private-key.pem \
-  backend/bin/loom
+```yaml
+https:
+  bind: 192.0.2.10:8443
+  cert: /path/to/fullchain.pem
+  key: /path/to/private-key.pem
 ```
 
-Set all three variables together. A missing setting or an unreadable key
+Set all three fields together. A missing setting or an unreadable key
 or certificate fails startup. Restart Core after changing the certificate.
 The app should connect to the HTTPS hostname with normal certificate
 validation. Keep provider listeners private.
 
-Use the Core CLI on the server with the same `LOOM_DATA` as the initialized
-library. These commands work while Core is running.
+Pass the initialized library directory to the Core CLI on the server.
+These commands work while Core is running.
 
 ```sh
-backend/bin/loom device create "My phone"
-backend/bin/loom device list
-backend/bin/loom device revoke 1
+backend/bin/loom --dir .loom device create "My phone"
+backend/bin/loom --dir .loom device list
+backend/bin/loom --dir .loom device revoke 1
 ```
 
 Creation prints a JSON object with `id`, `name` and a random `token` once.
@@ -649,10 +669,11 @@ key returns the saved PDF even if its sources have already been deleted.
 Loom crops figures locally and spools each distinct PNG once to an
 anonymous file. A legacy provider can instead supply a multipart manifest
 and PNGs. Loom verifies each image in memory and stores it under
-`LOOM_DATA/images/<first hex digit>/<sha256>.png`. SQLite holds the references
-in `document_images`. Reads verify the file hash. If the file is missing or
-damaged, or an old record has only geometry, Core can crop the original on
-demand. See [backup requirements](#originals-and-modified-files).
+`images/<first hex digit>/<sha256>.png` in the library directory. SQLite
+holds the references in `document_images`. Reads verify the file hash.
+Core can crop the original on demand if the file is missing or damaged
+or an old record has only geometry. See
+[backup requirements](#originals-and-modified-files).
 
 1. Core locks the affected hash directories in sorted order and commits a
    `pending_image_tasks` row for each digest before writing. It syncs the
@@ -667,6 +688,11 @@ demand. See [backup requirements](#originals-and-modified-files).
    If a writer holds the directory lock, cleanup resumes when the OS
    releases it. Only a failed cleanup needs a retry timer. The worker
    requires neither AI nor a scan of the image directory.
+
+To attach images from a legacy MiniCPM recovery export, stop the server
+and run `backend/bin/loom --dir .loom import-images PLAN CROPS ORIGINALS`.
+Pass the JSON Lines plan file, the crop directory and the directory of
+source originals in that order.
 
 ### Search
 
@@ -755,11 +781,11 @@ true and the same action retries the request.
 
 ### Refresh existing OCR
 
-Use the same `LOOM_DATA` and model provider configuration as the running
-backend. Start a bulk refresh from the repository root.
+Pass the same library directory as the running backend. The refresh
+command reads its provider configuration from the same `config.yaml`.
 
 ```sh
-backend/bin/loom refresh --start
+backend/bin/loom --dir .loom refresh --start
 ```
 
 The command reads originals in place and processes PDF sections of up to
@@ -777,10 +803,11 @@ only contiguous valid sections of the same source. Staging the full document rem
 checkpoints atomically.
 Deleting the owning document removes the checkpoints too.
 
-After an interruption run `backend/bin/loom refresh --resume`.
-Use `refresh --retry` to requeue failures. For automatic recovery set
-`LOOM_RESUME_REFRESH=1` on the server. Existing `LOOM_REFRESH_PORT` settings
-continue to select the legacy loopback endpoint for bulk recovery.
+After an interruption run `backend/bin/loom --dir .loom refresh --resume`.
+Use `backend/bin/loom --dir .loom refresh --retry` to requeue failures.
+For automatic recovery, set `resume: true` under `refresh` in `config.yaml`.
+Setting `refresh.port` selects the legacy loopback OCR endpoint for bulk
+recovery and enables automatic resume.
 Only pending jobs resume automatically. Failed jobs require a manual retry.
 
 The CLI signals the running Core through `refresh.pipe`, an owner-only
@@ -796,9 +823,9 @@ Core startup.
 Core publishes the staged OCR and rebuilds passages in one transaction.
 Bulk refreshes preserve titles, metadata, original files and IDs unless
 someone explicitly requests **Reprocess** for a document. Failed extractions
-preserve the existing text. Set `LOOM_DEFER_REFRESH=1` on Core to hold
-staged background results during a benchmark, then restart without the
-variable to apply them.
+preserve the existing text. Set `defer: true` under `refresh` in
+`config.yaml` to hold staged background results during a benchmark. Remove
+that field and restart Core to apply them.
 
 ### Development metrics
 

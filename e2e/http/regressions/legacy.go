@@ -170,7 +170,7 @@ func legacy(lib *runner.Library) {
 	service := legacyProvider()
 	defer service.Close()
 	root := filepath.Join(lib.Root, "compatibility")
-	app := runner.Legacy(root, service.URL, nil)
+	app := runner.WithInference(root, Object{"legacy_url": service.URL})
 	defer app.Stop()
 	legacySettings(app)
 	ledger := app.Upload(lib.Doc("ledger"))
@@ -206,8 +206,8 @@ func legacy(lib *runner.Library) {
 		{"private-ocr-json", "--resume", "invalid-ocr-json", false},
 		{"private-ocr-range", "--retry", "extraction-failed", false},
 	} {
-		cmd := runner.Isolated(runner.Binary(), root, "refresh", test.action)
-		cmd.Env = append(cmd.Env, "LOOM_AI_URL="+service.URL+"/"+test.path)
+		runner.WriteConfig(root, Object{"inference": Object{"legacy_url": service.URL + "/" + test.path}})
+		cmd := runner.Isolated(root, "refresh", test.action)
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
 		check.OK(cmd.Start())
@@ -231,10 +231,12 @@ func legacy(lib *runner.Library) {
 	provider := fixtures.Start()
 	defer provider.Close()
 	root = filepath.Join(lib.Root, "mixed")
-	settings := map[string]string{"LOOM_INFERENCE_API_KEY": fixtures.ProviderKey("legacy"), "LOOM_EMBEDDING_URL": provider.URL,
-		"LOOM_METADATA_URL": provider.URL, "LOOM_METADATA_MODEL": "fixture-title", "LOOM_METADATA_API_KEY": fixtures.ProviderKey("title")}
 	paused := provider.Metadata.PauseNext()
-	app = runner.Legacy(root, service.URL, settings)
+	app = runner.WithInference(root, Object{
+		"legacy_url": service.URL, "api_key": fixtures.ProviderKey("legacy"),
+		"embedding": Object{"url": provider.URL},
+		"metadata":  Object{"url": provider.URL, "model": "fixture-title", "api_key": fixtures.ProviderKey("title")},
+	})
 	defer app.Stop()
 	id := app.Upload(lib.Doc("hotel"))
 	request := awaitRelease(paused)
@@ -254,7 +256,7 @@ func legacy(lib *runner.Library) {
 // Geometry-only exports have no PNG on disk. The CLI must backfill an
 // existing image ID once, without changing OCR, file revision or vectors.
 func legacyImageImport(root, url string, id int64) {
-	app := runner.Legacy(root, url, nil)
+	app := runner.WithInference(root, Object{"legacy_url": url})
 	defer app.Stop()
 	path := fmt.Sprintf("/documents/%d", id)
 	app.Send("POST", path+"/reprocess", nil, 202)
@@ -284,8 +286,7 @@ func legacyImageImport(root, url string, id int64) {
 		body := Object{"id": id, "path": filepath.Base(original), "digest": fixtures.Hash([]byte(text)),
 			"pages": Object{"1": []Object{{"index": 0, "image_id": figure["id"], "ref": figure["src"]}}}}
 		check.OK(os.WriteFile(plan, check.JSON(body), 0600))
-		cmd := runner.Isolated(runner.Binary(), root, "import-images", plan, crops, filepath.Dir(original))
-		cmd.Env = append(cmd.Env, "LOOM_AI_URL="+url)
+		cmd := runner.Isolated(root, "import-images", plan, crops, filepath.Dir(original))
 		return cmd.CombinedOutput()
 	}
 	if _, err := run("stale OCR"); err == nil {

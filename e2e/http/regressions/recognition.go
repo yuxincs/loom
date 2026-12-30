@@ -18,9 +18,12 @@ import (
 func recognition(lib *runner.Library) {
 	models := fixtures.Start()
 	defer models.Close()
-	app := runner.Configured(filepath.Join(lib.Root, "recognition"), lib.Runtime.URL, map[string]string{
-		"LOOM_OCR_URL": models.URL, "LOOM_OCR_MODEL": "fixture-unavailable",
-		"LOOM_OCR_API_KEY": fixtures.ProviderKey("ocr"), "LOOM_OCR_CONCURRENCY": "4",
+	app := runner.WithInference(filepath.Join(lib.Root, "recognition"), Object{
+		"url": lib.Runtime.URL,
+		"ocr": Object{
+			"url": models.URL, "model": "fixture-unavailable",
+			"api_key": fixtures.ProviderKey("ocr"), "concurrency": 4,
+		},
 	})
 	defer app.Stop()
 	defer lib.Fixtures(nil)

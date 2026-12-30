@@ -151,7 +151,7 @@ func searchPool(lib *runner.Library) {
 	defer service.Close()
 	defer service.CloseClientConnections()
 	root := filepath.Join(lib.Root, "search-pool")
-	app := runner.Configured(root, lib.Runtime.URL, map[string]string{"LOOM_RERANK_URL": service.URL + "/v1"})
+	app := runner.WithInference(root, Object{"url": lib.Runtime.URL, "rerank": Object{"url": service.URL + "/v1"}})
 	defer app.Stop()
 
 	// Equal embedding word sets keep retrieval in upload order.
@@ -202,7 +202,7 @@ func searchPool(lib *runner.Library) {
 	app.Stop()
 
 	ranker.configure(rankOptions{legacy: true})
-	legacy := runner.Legacy(root, service.URL, map[string]string{"LOOM_EMBEDDING_URL": lib.Runtime.URL})
+	legacy := runner.WithInference(root, Object{"legacy_url": service.URL, "embedding": Object{"url": lib.Runtime.URL}})
 	defer legacy.Stop()
 	slices.Reverse(expected[:50])
 	check.Expect(volumes(legacy, 0, 52), expected, "legacy reranking")

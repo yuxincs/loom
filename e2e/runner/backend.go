@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/yuxincs/loom/e2e/fixtures"
 	"github.com/yuxincs/loom/e2e/internal/check"
 )
@@ -42,51 +44,55 @@ func Binary() string {
 	return path
 }
 
-func Isolated(binary, root string, args ...string) *exec.Cmd {
+func checkRoot(root string) {
 	worker := os.Getenv("LOOM_E2E_WORKER")
 	check.That(worker != "" && filepath.IsAbs(root), "missing isolated harness")
 	relative := check.Must(filepath.Rel(worker, root))
 	check.That(filepath.IsLocal(relative), "library outside the test sandbox")
-	cmd := exec.Command(binary, args...)
+}
+
+func Isolated(root string, args ...string) *exec.Cmd {
+	checkRoot(root)
+	cmd := exec.Command(Binary(), append([]string{"--dir", root}, args...)...)
 	cmd.Dir = root
-	cmd.Env = append(CleanEnv(), "LOOM_DATA="+root, "LOOM_FIXTURE_DIR="+worker)
+	cmd.Env = CleanEnv()
 	return cmd
+}
+
+// WriteConfig also serves CLI-only checks that change providers while offline.
+func WriteConfig(root string, config Object) {
+	checkRoot(root)
+	check.OK(os.MkdirAll(root, 0700))
+	check.OK(os.WriteFile(filepath.Join(root, "config.yaml"), check.Must(yaml.Marshal(config)), 0600))
 }
 
 type Backend struct {
 	Root, URL string
 	HTTP      *http.Client
-	settings  map[string]string
+	settings  Object
 	cmd       *exec.Cmd
 	done      chan struct{}
 }
 
 func Start(root, inference string) *Backend {
-	return Configured(root, inference, nil)
+	return WithInference(root, Object{"url": inference})
 }
 
-func Configured(root, inference string, settings map[string]string) *Backend {
-	b := &Backend{Root: root, settings: map[string]string{}}
-	if inference != "" {
-		b.settings["LOOM_INFERENCE_URL"] = inference
-	}
-	maps.Copy(b.settings, settings)
+func WithInference(root string, inference Object) *Backend {
+	return Configured(root, Object{"inference": inference})
+}
+
+func Configured(root string, settings Object) *Backend {
+	b := &Backend{Root: root, settings: settings}
 	b.Restart()
 	return b
 }
 
-func Legacy(root, url string, overrides map[string]string) *Backend {
-	settings := map[string]string{"LOOM_AI_URL": url}
-	maps.Copy(settings, overrides)
-	return Configured(root, "", settings)
-}
-
 func StartWithTLS(root, inference string) (*Backend, string) {
 	bind := Address()
-	b := Configured(root, inference, map[string]string{
-		"LOOM_HTTPS_BIND": bind,
-		"LOOM_TLS_CERT":   filepath.Join(root, "cert.pem"),
-		"LOOM_TLS_KEY":    filepath.Join(root, "key.pem"),
+	b := Configured(root, Object{
+		"inference": Object{"url": inference},
+		"https":     Object{"bind": bind, "cert": "cert.pem", "key": "key.pem"},
 	})
 	return b, "https://" + bind + APIPrefix
 }
@@ -96,20 +102,21 @@ func StartWithTLS(root, inference string) (*Backend, string) {
 func (b *Backend) Restart() {
 	b.Stop()
 	root := b.Root
-	cmd := Isolated(Binary(), root)
-	check.OK(os.MkdirAll(root, 0700))
+	cmd := Isolated(root)
+	config := maps.Clone(b.settings)
+	https, _ := config["https"].(Object)
 	bind := Address()
-	for bind == b.settings["LOOM_HTTPS_BIND"] {
+	for bind == https["bind"] {
 		bind = Address()
 	}
-	cmd.Env = append(cmd.Env, "LOOM_BIND="+bind)
+	config["bind"] = bind
 	path := filepath.Join(root, "synthetic-import")
 	if info, err := os.Stat(path); err == nil && info.IsDir() {
-		cmd.Env = append(cmd.Env, "LOOM_IMPORT="+path)
+		// Relative paths in YAML must resolve against --dir, even from elsewhere.
+		config["import_dir"] = "synthetic-import"
+		cmd.Dir = filepath.Dir(root)
 	}
-	for k, v := range b.settings {
-		cmd.Env = append(cmd.Env, k+"="+v)
-	}
+	WriteConfig(root, config)
 
 	log := check.Must(os.OpenFile(filepath.Join(root, "backend.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600))
 	defer log.Close()

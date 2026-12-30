@@ -28,20 +28,15 @@ type Manager struct {
 	stopIndex, stopMatch context.CancelFunc
 }
 
-// New loads deployment defaults before the library is opened. The library
-// cancels root at shutdown to stop outstanding inference work.
-func New(root context.Context) (*Manager, error) {
-	defaults, err := inference.Load()
-	if err != nil {
-		return nil, err
-	}
+// New starts with deployment defaults until the library's saved choices load.
+func New(root context.Context, defaults *inference.Client) *Manager {
 	m := &Manager{
 		root: root, defaults: defaults, active: defaults,
 		indexModel: defaults.ConfiguredModel(),
 	}
 	m.indexing, m.stopIndex = context.WithCancel(root)
 	m.matching, m.stopMatch = context.WithCancel(root)
-	return m, nil
+	return m
 }
 
 func (m *Manager) Client() *inference.Client {

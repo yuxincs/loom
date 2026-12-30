@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"log"
-	"os"
 	"time"
 
 	"github.com/yuxincs/loom/backend/internal/db"
@@ -28,6 +27,7 @@ type Worker struct {
 	Images          *images.Store
 	Files           *files.Store
 	Refresh         *refresh.Service
+	DeferRefresh    bool
 	Wake            worker.Signal
 	WakeCollections func()
 	Recognizer      *processing.Recognizer
@@ -63,7 +63,7 @@ func (w *Worker) waitForWork(ctx context.Context, delay time.Duration) error {
 	return ctx.Err()
 }
 
-func (w *Worker) discover(ctx context.Context, c *inference.Client, deferred bool) (*vector.Model, error) {
+func (w *Worker) discover(ctx context.Context, c *inference.Client) (*vector.Model, error) {
 	model, err := c.Discover(ctx)
 	if err == nil {
 		return model, nil
@@ -71,7 +71,7 @@ func (w *Worker) discover(ctx context.Context, c *inference.Client, deferred boo
 	var pending bool
 	if dbErr := w.Reads.QueryRow(`SELECT EXISTS(SELECT 1 FROM pending_embeddings)
         OR EXISTS(SELECT 1 FROM ocr_refresh WHERE state='staged'
-            AND (NOT ? OR requested_at IS NOT NULL))`, deferred).Scan(&pending); dbErr != nil {
+            AND (NOT ? OR requested_at IS NOT NULL))`, w.DeferRefresh).Scan(&pending); dbErr != nil {
 		return nil, dbErr
 	}
 	delay := time.Duration(-1)
@@ -83,7 +83,6 @@ func (w *Worker) discover(ctx context.Context, c *inference.Client, deferred boo
 }
 
 func (w *Worker) drain(ctx context.Context) error {
-	_, deferred := os.LookupEnv("LOOM_DEFER_REFRESH")
 	first := index.Cursor{Ordinal: -1}
 	after := first
 	var checkModel time.Time
@@ -98,7 +97,7 @@ func (w *Worker) drain(ctx context.Context) error {
 		}
 		c, model, indexCtx := w.Models.IndexingState()
 		if model == nil || c.LegacyEmbedding() && !time.Now().Before(checkModel) {
-			current, err := w.discover(ctx, c, deferred)
+			current, err := w.discover(ctx, c)
 			if err != nil {
 				return err
 			}
@@ -115,7 +114,7 @@ func (w *Worker) drain(ctx context.Context) error {
 			model = current
 			checkModel = time.Now().Add(30 * time.Second)
 		}
-		applied, err := w.Refresh.ApplyNext(ctx, deferred)
+		applied, err := w.Refresh.ApplyNext(ctx, w.DeferRefresh)
 		if err != nil {
 			return err
 		}

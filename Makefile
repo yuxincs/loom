@@ -5,6 +5,7 @@
 .PHONY: test e2e test-http test-web test-ios test-list test-search
 
 E2E := go run ./e2e
+DIR := .loom
 
 help: ## List commands
 	@awk -F ':[^#]*## ' '/^[a-z][a-z-]*:.*## / {printf "  make %-15s %s\n", $$1, $$2}' Makefile
@@ -37,8 +38,8 @@ ios: api ## Build the unsigned iPhone and iPad app with Xcode
 		-destination 'generic/platform=iOS' -derivedDataPath ios/build/DerivedData \
 		CODE_SIGNING_ALLOWED=NO build
 
-run: ## Start the development server using web assets on disk
-	umask 077 && go run ./backend
+run: ## Start the development server with DIR/config.yaml (DIR defaults to .loom)
+	umask 077 && go run ./backend --dir "$(DIR)"
 
 dev: ## Start Vite with the local API proxy
 	npm --prefix frontend run dev

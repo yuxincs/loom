@@ -1,0 +1,36 @@
+# Copy to <library>/config.yaml. Relative paths start in the library directory.
+# This example uses the repository's .loom/ library and make models output.
+bind: 127.0.0.1:8020
+models_dir: ../models
+# onnx_runtime: ../models/lib/your-runtime-library
+# import_dir: ../export
+
+# Enable all three settings to serve the authenticated device API.
+# https:
+#   bind: 192.0.2.10:8443
+#   cert: tls/fullchain.pem
+#   key: tls/private-key.pem
+
+inference:
+  url: http://127.0.0.1:8080/v1
+  # api_key: ""  # Keep credentials in the private copy only.
+  # Each role may set its own url and api_key.
+  ocr:
+    model: minicpm-ocr
+    concurrency: 1
+  metadata:
+    model: ""  # Empty selects local title extraction.
+  embedding:
+    model: qwen3-embedding-0.6b
+    # dimensions: 1024
+    # id: qwen3-embedding-0.6b/last-l2-v1
+    # query_prefix: "Instruct: Given a search query, retrieve relevant documents that answer the query\nQuery: "
+    # passage_prefix: ""
+  rerank:
+    model: bge-reranker-v2-m3
+    score: probability
+
+refresh:
+  resume: false
+  defer: false
+  # port: 8021  # Optional legacy OCR provider on loopback.

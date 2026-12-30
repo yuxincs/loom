@@ -23,7 +23,9 @@ func providerDisconnect(lib *runner.Library) {
 	defer listener.Close()
 	address := listener.Addr().String()
 	endpoint := "http://" + address + "/private-rerank-path"
-	app := runner.Configured(filepath.Join(lib.Root, "dropped-provider"), lib.Runtime.URL, map[string]string{"LOOM_RERANK_URL": endpoint})
+	app := runner.WithInference(filepath.Join(lib.Root, "dropped-provider"), Object{
+		"url": lib.Runtime.URL, "rerank": Object{"url": endpoint},
+	})
 	defer app.Stop()
 	hotel := app.Upload(lib.Doc("hotel"))
 	app.Upload(lib.Doc("march"))

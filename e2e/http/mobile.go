@@ -26,7 +26,7 @@ type Device struct {
 }
 
 func DeviceCommand(root string, args ...string) []byte {
-	cmd := runner.Isolated(runner.Binary(), root, append([]string{"device"}, args...)...)
+	cmd := runner.Isolated(root, append([]string{"device"}, args...)...)
 	out, err := cmd.Output()
 	check.That(err == nil, "device command failed: %v", err)
 	return out

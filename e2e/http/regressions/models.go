@@ -107,12 +107,14 @@ func roleSettings(lib *runner.Library) {
 	metadata := fixtures.Start()
 	defer metadata.Close()
 	root := filepath.Join(lib.Root, "configured")
-	app := runner.Configured(root, lib.Runtime.URL, map[string]string{
-		"LOOM_AI_URL":        "http://127.0.0.1:0",
-		"LOOM_EMBEDDING_URL": embeddings.URL, "LOOM_EMBEDDING_MODEL": "fixture-embedding",
-		"LOOM_EMBEDDING_QUERY_PREFIX": fixtures.Prefix, "LOOM_EMBEDDING_API_KEY": fixtures.ProviderKey("embedding"),
-		"LOOM_RERANK_URL": reranker.URL, "LOOM_RERANK_MODEL": "fixture-rerank", "LOOM_RERANK_API_KEY": fixtures.ProviderKey("rerank"),
-		"LOOM_METADATA_URL": metadata.URL, "LOOM_METADATA_MODEL": "fixture-title", "LOOM_METADATA_API_KEY": fixtures.ProviderKey("title"),
+	app := runner.WithInference(root, Object{
+		"url": lib.Runtime.URL, "legacy_url": "http://127.0.0.1:0",
+		"embedding": Object{
+			"url": embeddings.URL, "model": "fixture-embedding",
+			"query_prefix": fixtures.Prefix, "api_key": fixtures.ProviderKey("embedding"),
+		},
+		"rerank":   Object{"url": reranker.URL, "model": "fixture-rerank", "api_key": fixtures.ProviderKey("rerank")},
+		"metadata": Object{"url": metadata.URL, "model": "fixture-title", "api_key": fixtures.ProviderKey("title")},
 	})
 	defer app.Stop()
 	hotel := app.Upload(lib.Doc("hotel"))
@@ -146,8 +148,8 @@ func roleSettings(lib *runner.Library) {
 	vectors(switching, custom, 2560)
 	switching.Stop()
 	awaitClosed(blocked)
-	restored := runner.Configured(root, replacement.URL, map[string]string{
-		"LOOM_EMBEDDING_MODEL": "qwen3-embedding-4b", "LOOM_EMBEDDING_ID": custom,
+	restored := runner.WithInference(root, Object{
+		"url": replacement.URL, "embedding": Object{"model": "qwen3-embedding-4b", "id": custom},
 	})
 	defer restored.Stop()
 	restored.Wait(2, 10)
@@ -189,7 +191,7 @@ func embeddingUpgrade(lib *runner.Library) {
 	root := filepath.Join(lib.Root, "embedding-upgrade")
 	rt := fixtures.Start()
 	defer rt.Close()
-	old := runner.Configured(root, rt.URL, map[string]string{"LOOM_EMBEDDING_MODEL": "qwen3-embedding-4b"})
+	old := runner.WithInference(root, Object{"url": rt.URL, "embedding": Object{"model": "qwen3-embedding-4b"}})
 	defer old.Stop()
 	hotel := old.Upload(lib.Doc("hotel"))
 	old.Upload(lib.Doc("march"))

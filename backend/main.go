@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"log"
 	"os"
@@ -11,27 +12,39 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"github.com/yuxincs/loom/backend/internal/config"
 	"github.com/yuxincs/loom/backend/internal/httpapi"
 	"github.com/yuxincs/loom/backend/internal/library"
-	"github.com/yuxincs/loom/backend/internal/ocr"
 )
 
+const usage = "Usage: loom --dir DIR [device create <name> | device list | device revoke <id> | refresh --start|--resume|--retry | import-images PLAN CROPS ORIGINALS]"
+
 func main() {
+	dir := flag.String("dir", "", "Library directory containing config.yaml")
+	flag.Usage = func() {
+		_, _ = fmt.Fprintln(flag.CommandLine.Output(), usage)
+		flag.PrintDefaults()
+	}
+	flag.Parse()
+	if *dir == "" {
+		flag.Usage()
+		os.Exit(2)
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	if err := run(ctx, os.Args[1:]); err != nil && !errors.Is(err, context.Canceled) {
+	if err := run(ctx, *dir, flag.Args()); err != nil && !errors.Is(err, context.Canceled) {
 		log.Fatal(err)
 	}
 }
 
-func run(ctx context.Context, args []string) error {
-	dir, ok := os.LookupEnv("LOOM_DATA")
-	if !ok {
-		dir = ".loom"
+func run(ctx context.Context, dir string, args []string) error {
+	cfg, err := config.Load(dir)
+	if err != nil {
+		return err
 	}
 	if len(args) == 0 {
 		for _, name := range []string{"originals", "modified", "revisions"} {
-			path := filepath.Join(dir, name)
+			path := filepath.Join(cfg.Dir, name)
 			if err := os.MkdirAll(path, 0700); err != nil {
 				return err
 			}
@@ -39,23 +52,10 @@ func run(ctx context.Context, args []string) error {
 				return errors.New("Expected a library directory")
 			}
 		}
-	} else if info, err := os.Stat(filepath.Join(dir, "loom.sqlite")); err != nil || !info.Mode().IsRegular() {
-		return errors.New("Specify an existing LOOM_DATA directory")
+	} else if info, err := os.Stat(filepath.Join(cfg.Dir, "loom.sqlite")); err != nil || !info.Mode().IsRegular() {
+		return errors.New("Specify an existing Loom library with --dir")
 	}
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		return err
-	}
-	dir, err = filepath.EvalSymlinks(abs)
-	if err != nil {
-		return err
-	}
-	if len(args) == 0 || args[0] == "refresh" {
-		if err := ocr.ValidateFixtures(dir); err != nil {
-			return err
-		}
-	}
-	lib, err := library.Open(ctx, dir)
+	lib, err := library.Open(ctx, cfg)
 	if err != nil {
 		return err
 	}
@@ -70,7 +70,7 @@ func run(ctx context.Context, args []string) error {
 			}
 			return lib.Refresh.Command(ctx, args[1])
 		case args[0] != "import-images" || len(args) != 4:
-			return errors.New("Usage: loom [device create <name> | device list | device revoke <id> | refresh --start|--resume|--retry | import-images PLAN CROPS ORIGINALS]")
+			return errors.New(usage)
 		}
 	}
 	if err := lib.Lock(); err != nil {
@@ -87,12 +87,12 @@ func run(ctx context.Context, args []string) error {
 		fmt.Printf("Verified %d documents and attached %d images.\n", documents, images)
 		return nil
 	}
-	listeners, err := httpapi.Bind()
+	listeners, err := httpapi.Bind(cfg.Bind, cfg.HTTPS)
 	if err != nil {
 		return err
 	}
 	defer listeners.Close()
-	if err := lib.Start(); err != nil {
+	if err := lib.Start(cfg.ImportDir, cfg.Refresh); err != nil {
 		return err
 	}
 	return listeners.Serve(ctx, lib)

@@ -3,14 +3,13 @@ package library
 import (
 	"database/sql"
 	"fmt"
-	"os"
 
 	"github.com/yuxincs/loom/backend/internal/db"
 	"github.com/yuxincs/loom/backend/internal/duplicates"
 	"github.com/yuxincs/loom/backend/internal/index"
 )
 
-func (l *Library) initialize() error {
+func (l *Library) initialize(importDir string) error {
 	if err := l.migrate(); err != nil {
 		return err
 	}
@@ -32,8 +31,8 @@ func (l *Library) initialize() error {
 	if err := l.Workflows.Init(); err != nil {
 		return err
 	}
-	if dir := os.Getenv("LOOM_IMPORT"); dir != "" {
-		if err := l.importLibrary(dir); err != nil {
+	if importDir != "" {
+		if err := l.importLibrary(importDir); err != nil {
 			return err
 		}
 	}

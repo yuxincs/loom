@@ -9,13 +9,16 @@ import (
 	"sync"
 
 	"github.com/yuxincs/loom/backend/internal/collections"
+	"github.com/yuxincs/loom/backend/internal/config"
 	"github.com/yuxincs/loom/backend/internal/db"
 	"github.com/yuxincs/loom/backend/internal/device"
 	"github.com/yuxincs/loom/backend/internal/document"
 	"github.com/yuxincs/loom/backend/internal/files"
 	"github.com/yuxincs/loom/backend/internal/images"
+	"github.com/yuxincs/loom/backend/internal/inference"
 	"github.com/yuxincs/loom/backend/internal/ingest"
 	"github.com/yuxincs/loom/backend/internal/metrics"
+	"github.com/yuxincs/loom/backend/internal/ocr"
 	"github.com/yuxincs/loom/backend/internal/processing"
 	"github.com/yuxincs/loom/backend/internal/refresh"
 	"github.com/yuxincs/loom/backend/internal/settings"
@@ -48,13 +51,18 @@ type Library struct {
 
 // Open sets up the stores without migrating the database or starting jobs.
 // Local administration commands use only the stores they need.
-func Open(ctx context.Context, dir string) (*Library, error) {
-	root, stop := context.WithCancel(ctx)
-	models, err := settings.New(root)
+func Open(ctx context.Context, cfg *config.Config) (*Library, error) {
+	defaults, err := inference.Load(cfg.Inference)
 	if err != nil {
-		stop()
+		return nil, fmt.Errorf("config.yaml: %w", err)
+	}
+	engine, err := ocr.New(cfg)
+	if err != nil {
 		return nil, err
 	}
+	dir := cfg.Dir
+	root, stop := context.WithCancel(ctx)
+	models := settings.New(root, defaults)
 	write, err := db.Open(dir, true)
 	if err != nil {
 		stop()
@@ -76,7 +84,7 @@ func Open(ctx context.Context, dir string) (*Library, error) {
 		Models:      models,
 		Workflows:   workflow.New(dir, write, reads),
 	}
-	l.recognizer = processing.NewRecognizer(l.Images)
+	l.recognizer = processing.NewRecognizer(l.Images, engine)
 	l.Documents = document.New(document.Dependencies{
 		Dir: dir, DB: write, Reads: reads, Root: root, Files: l.Files, Models: models, Metrics: l.Metrics,
 		Workflows: l.Workflows,
@@ -100,18 +108,19 @@ func (l *Library) Lock() error {
 }
 
 // Start migrates the locked library before serving requests or running workers.
-func (l *Library) Start() error {
-	if err := l.initialize(); err != nil {
+func (l *Library) Start(importDir string, opts config.Refresh) error {
+	if err := l.initialize(importDir); err != nil {
 		return fmt.Errorf("open Loom library: %w", err)
 	}
-	if err := l.Refresh.Start(l.root, &l.jobs); err != nil {
+	if err := l.Refresh.Start(l.root, &l.jobs, opts); err != nil {
 		return err
 	}
 	l.jobs.Go(func() { l.Images.Worker(l.root) })
 	l.jobs.Go(func() { l.Files.Worker(l.root) })
 	l.Workflows.Start(l.root, &l.jobs)
 	uploads := &ingest.Worker{
-		DB: l.db, Reads: l.reads, Models: l.Models, Images: l.Images, Files: l.Files, Refresh: l.Refresh,
+		DeferRefresh: opts.Defer,
+		DB:           l.db, Reads: l.reads, Models: l.Models, Images: l.Images, Files: l.Files, Refresh: l.Refresh,
 		Wake: l.wake, WakeCollections: l.Collections.Wake, Recognizer: l.recognizer, Metrics: l.Metrics,
 	}
 	l.jobs.Go(func() { uploads.Run(l.root) })

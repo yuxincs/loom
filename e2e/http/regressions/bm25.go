@@ -77,7 +77,7 @@ func repeatedPassage(lib *runner.Library, app *runner.Backend, count int) {
 func bm25(lib *runner.Library) {
 	root := filepath.Join(lib.Root, "bm25")
 	rt := lib.Runtime
-	old := runner.Configured(root, rt.URL, map[string]string{"LOOM_RERANK_MODEL": ""})
+	old := runner.WithInference(root, Object{"url": rt.URL, "rerank": Object{"model": ""}})
 	defer old.Stop()
 	// The first three share a word set. Only term frequency and title
 	// weight break the tie among their deterministic vector scores.

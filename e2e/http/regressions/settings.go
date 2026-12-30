@@ -29,8 +29,9 @@ func settings(lib *runner.Library) {
 	root := filepath.Join(lib.Root, "model-settings")
 	rt := fixtures.Start()
 	defer rt.Close()
-	env := map[string]string{"LOOM_METADATA_API_KEY": fixtures.ProviderKey("title")}
-	app := runner.Configured(root, rt.URL, env)
+	app := runner.WithInference(root, Object{
+		"url": rt.URL, "metadata": Object{"api_key": fixtures.ProviderKey("title")},
+	})
 	defer app.Stop()
 	defaults := app.JSON(settingsPath)
 	payload := string(check.JSON(defaults))

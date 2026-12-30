@@ -4,7 +4,7 @@
   "info": {
     "title": "Loom provider API (internal)",
     "version": "1.3.0",
-    "description": "Outbound HTTP requests made by Loom. These operations belong to independently configured model providers. Loom does not expose them on its web or device listeners. Each provider implements only the roles routed to it. The default profile uses nonstreaming chat, embeddings and Jina-style reranking. The 1.1 document profile remains available with LOOM_AI_URL. Ignore unrecognized response fields. Never redirect requests containing document data or credentials."
+    "description": "Outbound HTTP requests made by Loom. These operations belong to independently configured model providers. Loom does not expose them on its web or device listeners. Each provider implements only the roles routed to it. The default profile uses nonstreaming chat, embeddings and Jina-style reranking. The 1.1 document profile remains available through inference.legacy_url in config.yaml. Ignore unrecognized response fields. Never redirect requests containing document data or credentials."
   },
   "paths": {
     "/v1/chat/completions": {
@@ -1247,7 +1247,7 @@
           "model": {
             "type": "string",
             "minLength": 1,
-            "description": "If present, this must echo the requested model alias. Configure a separate revision-aware LOOM_EMBEDDING_ID for the stored index."
+            "description": "If present, this must echo the requested model alias. Set inference.embedding.id in config.yaml to a separate revision-aware name for the stored index."
           },
           "data": {
             "type": "array",
@@ -1336,7 +1336,7 @@
                 },
                 "relevance_score": {
                   "type": "number",
-                  "description": "Higher is better. A finite probability in [0,1] by default. Set LOOM_RERANK_SCORE=logit for a provider returning finite raw logits."
+                  "description": "Higher is better. A finite probability in [0,1] by default. Set inference.rerank.score to logit in config.yaml for a provider returning finite raw logits."
                 }
               }
             },

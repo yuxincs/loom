@@ -7,24 +7,27 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"os"
 	"sync"
 
 	ort "github.com/microsoft/onnxruntime/go/onnxruntime"
+	"github.com/yuxincs/loom/backend/internal/config"
 	"github.com/yuxincs/loom/backend/internal/inference"
 	"github.com/yuxincs/loom/backend/internal/media"
 	"github.com/yuxincs/loom/backend/internal/pages"
 )
 
-// ValidateFixtures is only required for the isolated test build.
-func ValidateFixtures(string) error { return nil }
-
 // Engine shares warm CPU sessions across ingestion and bulk refresh. It
 // serializes preparation to bound memory and CPU usage during remote OCR.
 type Engine struct {
+	modelsDir, runtime  string
 	once                sync.Once
 	gate                chan struct{}
 	orientation, layout *ort.Session
+}
+
+// New keeps model loading lazy so administration needs no local runtime.
+func New(cfg *config.Config) (*Engine, error) {
+	return &Engine{modelsDir: cfg.ModelsDir, runtime: cfg.ONNXRuntime}, nil
 }
 
 // Close releases native sessions after all in-flight requests have completed.
@@ -69,11 +72,8 @@ func (e *Engine) load() error {
 	if e.layout != nil {
 		return nil
 	}
-	root, ok := os.LookupEnv("LOOM_MODELS")
-	if !ok {
-		root = "models"
-	}
-	library, err := runtimePath(root)
+	root := e.modelsDir
+	library, err := runtimePath(root, e.runtime)
 	if err != nil {
 		return fmt.Errorf("ONNX Runtime (run sh backend/fetch-runtime.sh): %w", err)
 	}

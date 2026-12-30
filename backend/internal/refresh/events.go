@@ -8,10 +8,10 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"strconv"
 	"sync"
 	"time"
 
+	"github.com/yuxincs/loom/backend/internal/config"
 	"github.com/yuxincs/loom/backend/internal/files"
 	"github.com/yuxincs/loom/backend/internal/inference"
 	"github.com/yuxincs/loom/backend/internal/worker"
@@ -50,16 +50,12 @@ func signal(dir string, event byte) error {
 }
 
 // Start listens for requests and recovers unfinished work after an interrupted CLI run.
-func (r *Service) Start(ctx context.Context, jobs *sync.WaitGroup) error {
+func (r *Service) Start(ctx context.Context, jobs *sync.WaitGroup, opts config.Refresh) error {
 	var override *inference.Client
-	if raw, ok := os.LookupEnv("LOOM_REFRESH_PORT"); ok {
-		port, err := strconv.ParseUint(raw, 10, 16)
-		if err != nil || port == 0 {
-			return errors.New("Invalid LOOM_REFRESH_PORT")
-		}
-		override = r.deps.Models.Client().WithLegacyOCR(uint16(port))
+	if opts.Port != nil {
+		override = r.deps.Models.Client().WithLegacyOCR(*opts.Port)
 	}
-	resume := override != nil || os.Getenv("LOOM_RESUME_REFRESH") == "1"
+	resume := override != nil || opts.Resume
 	if err := unix.Mkfifo(filepath.Join(r.deps.Dir, pipeName), 0600); err != nil && !errors.Is(err, unix.EEXIST) {
 		return err
 	}

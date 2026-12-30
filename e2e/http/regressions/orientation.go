@@ -198,7 +198,7 @@ func orientation(lib *runner.Library) {
 	count := lib.Runtime.Embeddings.Count()
 	updated := []Object{correction(1, 270, 0), correction(2, 0, 3.5)}
 	lib.Fixtures(Object{ledger.Key(): correctedFixture(ledger, updated), hotel.Key(): correctedFixture(hotel, upsideDown)})
-	bulkRefresh(app.Root, lib.Runtime.URL, "--start")
+	bulkRefresh(app.Root, "--start")
 	lib.Fixtures(nil)
 	app.Restart()
 	waitRefreshApplied(app, 3)

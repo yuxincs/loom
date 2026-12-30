@@ -172,7 +172,7 @@ func importedDuplicates(lib *runner.Library) {
 	app.Stop()
 
 	// New OCR breaks the artificial text match across restarts.
-	bulkRefresh(root, lib.Runtime.URL, "--start")
+	bulkRefresh(root, "--start")
 	app.Restart()
 	waitRefreshApplied(app, len(docs))
 	app.Wait(len(docs), 15)

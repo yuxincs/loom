@@ -8,10 +8,10 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"os"
 	"strings"
 	"time"
 
+	"github.com/yuxincs/loom/backend/internal/config"
 	"github.com/yuxincs/loom/backend/internal/library"
 )
 
@@ -30,46 +30,36 @@ func (l Listeners) Close() {
 }
 
 // Bind reserves the development and optional device ports before starting workers.
-func Bind() (Listeners, error) {
+func Bind(bind string, https *config.HTTPS) (Listeners, error) {
 	var l Listeners
-	bind, configured := os.LookupEnv("LOOM_BIND")
-	if !configured {
-		bind = "127.0.0.1:8020"
-	}
 	if port, ok := strings.CutPrefix(bind, "localhost:"); ok {
 		bind = "127.0.0.1:" + port
 	}
 	addr, err := netip.ParseAddrPort(bind)
 	if err != nil {
-		return l, errors.New("Expected a loopback address and port for LOOM_BIND")
+		return l, errors.New("Expected a loopback address and port for bind")
 	}
 	if !addr.Addr().IsLoopback() {
-		return l, errors.New("LOOM_BIND must use loopback. Use LOOM_HTTPS_BIND with a certificate and key for device access.")
+		return l, errors.New("bind must use loopback. Use https.bind with a certificate and key for device access.")
 	}
-	mobile, haveMobile := os.LookupEnv("LOOM_HTTPS_BIND")
-	cert, haveCert := os.LookupEnv("LOOM_TLS_CERT")
-	key, haveKey := os.LookupEnv("LOOM_TLS_KEY")
-	if haveMobile || haveCert || haveKey {
-		if !haveMobile || !haveCert || !haveKey {
-			return l, errors.New("Device access requires LOOM_HTTPS_BIND, LOOM_TLS_CERT and LOOM_TLS_KEY together")
+	if https != nil {
+		if _, err = netip.ParseAddrPort(https.Bind); err != nil {
+			return l, errors.New("Expected an IP address and port for https.bind")
 		}
-		if _, err = netip.ParseAddrPort(mobile); err != nil {
-			return l, errors.New("Expected an IP address and port for LOOM_HTTPS_BIND")
-		}
-		pair, err := tls.LoadX509KeyPair(cert, key)
+		pair, err := tls.LoadX509KeyPair(https.Cert, https.Key)
 		if err != nil {
 			return l, fmt.Errorf("Read the Loom TLS certificate chain and private key: %w", err)
 		}
 		l.config = &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12}
-		l.mobile, err = net.Listen("tcp", mobile)
+		l.mobile, err = net.Listen("tcp", https.Bind)
 		if err != nil {
-			return l, fmt.Errorf("Bind LOOM_HTTPS_BIND: %w", err)
+			return l, fmt.Errorf("Listen on https.bind: %w", err)
 		}
 	}
 	l.local, err = net.Listen("tcp", addr.String())
 	if err != nil {
 		l.Close()
-		return l, fmt.Errorf("Bind LOOM_BIND: %w", err)
+		return l, fmt.Errorf("Listen on bind: %w", err)
 	}
 	return l, nil
 }

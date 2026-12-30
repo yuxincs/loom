@@ -14,42 +14,35 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/yuxincs/loom/backend/internal/config"
 	"github.com/yuxincs/loom/backend/internal/inference"
 	"github.com/yuxincs/loom/backend/internal/media"
 	"github.com/yuxincs/loom/backend/internal/pages"
 )
 
 // Engine replays the isolated test harness's OCR fixtures.
-type Engine struct{}
+type Engine struct{ root string }
 
 func (*Engine) Close() {}
 
-// ValidateFixtures requires the disposable library and loopback-only test harness.
-func ValidateFixtures(dir string) error {
+// New only accepts libraries inside the disposable, loopback-only test harness.
+func New(cfg *config.Config) (*Engine, error) {
 	invalid := errors.New("fixtures require the isolated backend test harness")
-	root, err := filepath.EvalSymlinks(os.Getenv("LOOM_FIXTURE_DIR"))
-	if err != nil || os.Getenv("LOOM_FIXTURE_DIR") == "" {
-		return invalid
+	if cfg.Inference.URL == nil && cfg.Inference.LegacyURL == nil {
+		return nil, invalid
 	}
-	root, err = filepath.Abs(root)
-	if err != nil {
-		return invalid
-	}
-	rel, err := filepath.Rel(root, dir)
-	if err != nil || !filepath.IsLocal(rel) {
-		return invalid
-	}
-	f, err := os.Stat(filepath.Join(root, ".test-only"))
-	if err != nil || !f.Mode().IsRegular() || os.Getenv("LOOM_INFERENCE_URL") == "" && os.Getenv("LOOM_AI_URL") == "" {
-		return invalid
-	}
-	if addr, ok := os.LookupEnv("LOOM_HTTPS_BIND"); ok {
-		bind, err := netip.ParseAddrPort(addr)
+	if cfg.HTTPS != nil {
+		bind, err := netip.ParseAddrPort(cfg.HTTPS.Bind)
 		if err != nil || !bind.Addr().IsLoopback() {
-			return errors.New("test TLS must be loopback")
+			return nil, errors.New("test TLS must be loopback")
 		}
 	}
-	return nil
+	for root := cfg.Dir; root != filepath.Dir(root); root = filepath.Dir(root) {
+		if f, err := os.Lstat(filepath.Join(root, ".test-only")); err == nil && f.Mode().IsRegular() {
+			return &Engine{root: root}, nil
+		}
+	}
+	return nil, invalid
 }
 
 type ocrFixture struct {
@@ -73,8 +66,8 @@ type ocrFixture struct {
 	} `json:"recognition"`
 }
 
-func (*Engine) extract(ctx context.Context, c *inference.Client, data []byte, count int, out *extraction) error {
-	manifest, err := os.ReadFile(filepath.Join(os.Getenv("LOOM_FIXTURE_DIR"), "fixtures.json"))
+func (e *Engine) extract(ctx context.Context, c *inference.Client, data []byte, count int, out *extraction) error {
+	manifest, err := os.ReadFile(filepath.Join(e.root, "fixtures.json"))
 	if err != nil {
 		return err
 	}

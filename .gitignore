@@ -38,7 +38,7 @@ logs/
 /script/minilm-head.rs
 /script/reranker-weights.sh
 
-# Libraries, including alternate LOOM_DATA roots and copied backups
+# Libraries, including alternate library roots and copied backups
 .loom*/
 /data/
 /documents/
@@ -93,6 +93,7 @@ ocr-*.md
 *.onnx
 
 # Local configuration, device credentials and signing keys
+config.yaml
 .env*
 *.env
 *.env.*

@@ -30,6 +30,10 @@ checks and `make test-web` for browser checks.
 
 ## Go backend
 
+Load deployment settings only from `DIR/config.yaml` selected by `loom --dir DIR`.
+Keep `backend/config.example.yaml` and the configuration reference in sync.
+Use one config file per disposable library in the E2E suite.
+
 Keep `backend/main.go` focused on the CLI and process lifecycle. Put backend
 logic in [internal packages](backend/README.md#go-packages). Wire services in
 `library`, handle HTTP transport in `httpapi`, and keep domain packages

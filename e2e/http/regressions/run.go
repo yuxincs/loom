@@ -15,6 +15,7 @@ func Run(lib *runner.Library) {
 		name string
 		run  func(*runner.Library)
 	}{
+		{"configuration", configuration},
 		{"documents", documents},
 		{"search", search},
 		{"metrics", metrics},

@@ -159,7 +159,7 @@ func legacyEditing(lib *runner.Library) {
 
 	// An unavailable metadata model must roll back the generated file
 	// before the server returns a failure.
-	app = runner.Configured(root, lib.Runtime.URL, map[string]string{"LOOM_METADATA_MODEL": "fixture-unavailable"})
+	app = runner.WithInference(root, Object{"url": lib.Runtime.URL, "metadata": Object{"model": "fixture-unavailable"}})
 	defer app.Stop()
 	deleteSources := true
 	mergeDocuments(app, "offline", &deleteSources, 503, complete, partial)

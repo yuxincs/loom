@@ -47,6 +47,7 @@ const sensitive = [
   ["credential in URL", /\b[a-z][a-z0-9+.-]{0,30}:\/\/(?:[\w.!%+~-]*:[^/\s"'@]+|[\w.%+~-]{12,})@|[?&](?:api_?key|access_token|token|x-amz-signature)=[\w.+%~-]{8,}/i],
   ["credential assignment", /(?:\b|_)(?:api[_-]?key|access[_-]?token|token|password|passwd|secret|passphrase)["']?\s*[:=]\s*["'](?!synthetic-key["'])[^"'\r\n]{8,}["']/i],
   ["environment secret", /^[ \t]*(?:export[ \t]+)?[A-Z0-9_]*(?:API_KEY|TOKEN|PASSWORD|SECRET|ACCESS_KEY_ID|SECRET_ACCESS_KEY)\s*=\s*[\w.+/=-]{6,}/m],
+  ["YAML provider key", /^[ \t]*api_key:[ \t]+[^\s#'"]{6,}/m],
   ["local user path", /\/(?:Users|home)\/[\w.-]+\/|[A-Z]:\\+Users\\+[\w.-]+\\+/i],
   ["personal identifier", /(?<![\d-])\d{3}-\d{2}-\d{4}(?![\d-])/],
   ["library dump", /^\s*INSERT INTO "?(?:documents|document_chunks|device_tokens)"? VALUES\s*\(\s*\d+/im],
